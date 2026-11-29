@@ -1,24 +1,23 @@
 'use strict';
 
 // The guard for import and export: importing then exporting an unedited valid file must
-// build byte-for-byte the same HTML. One table row per kind; kind-specific round-trip
-// cases follow the generated ones.
+// build byte-for-byte the same HTML. Every example and fixture of every kind, then the
+// optional cases each kind's row sets up.
 const { test } = require('node:test');
-const assert   = require('node:assert/strict');
 const fs       = require('fs');
 const path     = require('path');
-const yaml     = require('js-yaml');
+const assert   = require('node:assert/strict');
 const { buildFromObject } = require('../../shared/build/buildFromObject');
-
-const ROOT = path.resolve(__dirname, '..', '..');
-const load = (rel) => yaml.load(fs.readFileSync(path.join(ROOT, rel), 'utf8'));
+const { hooksFor } = require('../../shared/build/tools');
+const { STRUCTURED } = require('../src/model/kinds');
+const { ROOT, loadRepo } = require('./helpers');
 
 // The example plus every non-muddled fixture of the kind.
 function filesOf(kind) {
-  const dir = path.join(ROOT, kind, 'test', 'fixtures');
   return [
     `examples/${kind}.yaml`,
-    ...fs.readdirSync(dir).filter(f => /\.yaml$/.test(f) && !/\.muddled\.yaml$/.test(f)).sort()
+    ...fs.readdirSync(path.join(ROOT, kind, 'test', 'fixtures'))
+      .filter(f => /\.yaml$/.test(f) && !/\.muddled\.yaml$/.test(f)).sort()
       .map(f => `${kind}/test/fixtures/${f}`),
   ];
 }
@@ -28,18 +27,13 @@ function flipLast(entry) {
   entry.answer = entry.answer.slice(0, -1) + (entry.answer.endsWith('Z') ? 'Q' : 'Z');
 }
 
-// Per kind:
-//   mod / HOOKS        the studio kind module and the tool's build hooks
-//   dropCircles        optional: [fixture, edit] where edit(src) removes one side's circles
-//   conflict           optional: edit(src) makes two entries disagree at one cell, and the
-//                      warning that reports it
-//   checkModel/checkBuilt  optional extra assertions on every round trip
-const KINDS = [
-  {
-    kind: 'snake-charmer',
-    mod: require('../src/model/kinds/snake-charmer'),
-    HOOKS: require('../../snake-charmer/src/builder').HOOKS,
-    checkBuilt: (a, b) => assert.deepEqual(b.notes, a.notes),
+// Per kind, both optional:
+//   dropCircles  [fixture, edit]: edit(src) removes one side's circles, which the import
+//                completes
+//   conflict     edit(src) makes two entries disagree at one cell, the warning that
+//                reports it, and which side's letters the export keeps
+const CASES = {
+  'snake-charmer': {
     dropCircles: ['snake-charmer/test/fixtures/rebus-8.yaml', (single) => {
       const circled = single.entries.filter(e => e.styles && e.styles.circle);
       assert.ok(circled.length >= 2, 'the fixture circles the cell on more than one entry');
@@ -48,13 +42,10 @@ const KINDS = [
     conflict: {
       edit: (broken) => flipLast(broken.entries[broken.entries.length - 1]),
       warning: /\(lap 1\), discarded ".*" from entry \d+ \(lap 2\)$/,
-      exportsLabel: 'lap-1',
+      kept: 'lap-1',
     },
   },
-  {
-    kind: 'spiral',
-    mod: require('../src/model/kinds/spiral'),
-    HOOKS: require('../../spiral/src/builder').HOOKS,
+  spiral: {
     // Drop the circle from every outward entry; the studio completes it from the inward
     // side.
     dropCircles: ['spiral/test/fixtures/rebus-40.yaml', (single) => {
@@ -64,33 +55,31 @@ const KINDS = [
     conflict: {
       edit: (broken) => flipLast(broken.outward[broken.outward.length - 1]),
       warning: /^Cell \d+: kept ".*" from inward \d+, discarded ".*" from outward \d+$/,
-      exportsLabel: 'inward',
+      kept: 'inward',
     },
   },
-  {
-    kind: 'marching-bands',
-    mod: require('../src/model/kinds/marching-bands'),
-    HOOKS: require('../../marching-bands/src/builder').HOOKS,
+  'marching-bands': {
     dropCircles: ['marching-bands/test/fixtures/rebus-5.yaml', (single) => {
       for (const band of single.bands) for (const e of band.entries) delete e.styles;
     }],
     conflict: {
       edit: (broken) => flipLast(broken.bands[0].entries[broken.bands[0].entries.length - 1]),
       warning: /^Cell \(\d+, \d+\): kept ".*" from Row \d+ · [a-z], discarded ".*" from Band A · [a-z]$/,
-      exportsLabel: 'row',
+      kept: 'row',
     },
   },
-  {
-    kind: 'crushword',
-    mod: require('../src/model/kinds/crushword'),
-    HOOKS: require('../../crushword/src/builder').HOOKS,
-    checkModel: (mod, model) => assert.equal(mod.isModel(model), true),
-  },
-];
+  crushword: {},
+};
 
-for (const row of KINDS) {
-  const { kind, mod, HOOKS } = row;
+test('CASES has a row for every structured kind', () => {
+  assert.deepEqual(Object.keys(CASES).sort(), Object.keys(STRUCTURED).sort());
+});
+
+for (const [kind, K] of Object.entries(STRUCTURED)) {
+  const HOOKS = hooksFor(kind);
   const files = filesOf(kind);
+  const build = (puzzle) => buildFromObject(puzzle, {}, HOOKS);
+  const { dropCircles, conflict } = CASES[kind];
 
   // `files` always holds the example, so more than one means the fixtures were read.
   test(`[${kind}] the fixtures directory supplies files to round-trip`, () => {
@@ -99,69 +88,70 @@ for (const row of KINDS) {
 
   for (const rel of files) {
     test(`[${kind}] round trip: ${rel} builds byte-identically and imports without warnings`, () => {
-      const { model, warnings } = mod.fromYaml(load(rel));
+      const { model, warnings } = K.fromYaml(loadRepo(rel));
       assert.deepEqual(warnings, []);
-      if (row.checkModel) row.checkModel(mod, model);
-      const a = buildFromObject(load(rel), {}, HOOKS);
-      const b = buildFromObject(mod.toYaml(model), {}, HOOKS);
+      assert.equal(K.isModel(model), true);
+      const a = build(loadRepo(rel));
+      const b = build(K.toYaml(model));
       assert.equal(b.html, a.html);
-      if (row.checkBuilt) row.checkBuilt(a, b);
+      assert.deepEqual(b.notes, a.notes);
     });
   }
 
-  if (row.dropCircles) {
-    const [fixture, edit] = row.dropCircles;
+  if (dropCircles) {
+    const [fixture, edit] = dropCircles;
     test(`[${kind}] round trip: a source with single circles builds equal to the doubled form`, () => {
-      const src = load(fixture);
+      const src = loadRepo(fixture);
       const single = structuredClone(src);
       edit(single);
-      const { model, warnings } = mod.fromYaml(single);
+      const { model, warnings } = K.fromYaml(single);
       assert.ok(warnings.some(w => /^Completed the circle/.test(w)), warnings.join('|'));
-      assert.equal(buildFromObject(mod.toYaml(model), {}, HOOKS).html, buildFromObject(src, {}, HOOKS).html);
+      assert.equal(build(K.toYaml(model)).html, build(src).html);
     });
   }
 
-  if (row.conflict) {
-    test(`[${kind}] round trip: a conflict exports the kept ${row.conflict.exportsLabel} letters`, () => {
-      const src = load(`examples/${kind}.yaml`);
+  if (conflict) {
+    test(`[${kind}] round trip: a conflict exports the kept ${conflict.kept} letters`, () => {
+      const src = loadRepo(`examples/${kind}.yaml`);
       const broken = structuredClone(src);
-      row.conflict.edit(broken);
-      const { model, warnings } = mod.fromYaml(broken);
+      conflict.edit(broken);
+      const { model, warnings } = K.fromYaml(broken);
       assert.equal(warnings.length, 1);
-      assert.match(warnings[0], row.conflict.warning);
-      assert.equal(buildFromObject(mod.toYaml(model), {}, HOOKS).html, buildFromObject(src, {}, HOOKS).html);
+      assert.match(warnings[0], conflict.warning);
+      assert.equal(build(K.toYaml(model)).html, build(src).html);
     });
   }
 }
 
-// ── kind-specific round trips ────────────────────────────────────────────────
+// ── what one kind's format adds ─────────────────────────────────────────────
 
 test('[snake-charmer] round trip: the example\'s display texts survive verbatim', () => {
-  const sc = KINDS[0].mod;
-  const out = sc.toYaml(sc.fromYaml(load('examples/snake-charmer.yaml')).model);
+  const sc = STRUCTURED['snake-charmer'];
+  const out = sc.toYaml(sc.fromYaml(loadRepo('examples/snake-charmer.yaml')).model);
   assert.ok(out.entries.some(e => e.answer === 'LIE TO'));
   assert.ok(out.entries.some(e => e.answer === 'GUESS WHO'));
 });
 
 test('[marching-bands] round trip: a source with the size field keeps it, and one without stays without', () => {
-  const mb = KINDS[2].mod;
-  const withSize = { ...load('marching-bands/test/fixtures/mb-5.yaml'), size: 5 };
+  const mb = STRUCTURED['marching-bands'];
+  const withSize = { ...loadRepo('marching-bands/test/fixtures/mb-5.yaml'), size: 5 };
   assert.equal(mb.toYaml(mb.fromYaml(withSize).model).size, 5);
-  const without = load('marching-bands/test/fixtures/mb-5.yaml');
+  const without = loadRepo('marching-bands/test/fixtures/mb-5.yaml');
   delete without.size;
   assert.ok(!('size' in mb.toYaml(mb.fromYaml(without).model)));
 });
 
 test('[crushword] round trip: cw-9\'s cells with only one direction survive', () => {
-  const cw = KINDS[3].mod;
-  const { model } = cw.fromYaml(load('crushword/test/fixtures/cw-9.yaml'));
+  const cw = STRUCTURED.crushword;
+  const { model } = cw.fromYaml(loadRepo('crushword/test/fixtures/cw-9.yaml'));
   assert.ok(cw.gridChecks(model).uncrossed.length > 0);
-  assert.deepEqual(cw.toYaml(model).grid, load('crushword/test/fixtures/cw-9.yaml').grid);
+  assert.deepEqual(cw.toYaml(model).grid, loadRepo('crushword/test/fixtures/cw-9.yaml').grid);
 });
 
+// No example or fixture sets maxCellLetters, so the test sets one.
 test('[crushword] round trip: maxCellLetters is kept when set and absent when not', () => {
-  const cw = KINDS[3].mod;
-  const src = load('crushword/test/fixtures/cw-rebus-5.yaml');
-  const m = cw.fromYaml(src).model;
-  assert.equal('maxCellLetters' in cw.toYaml(m), 'maxCellLetters' in src);
+  const cw = STRUCTURED.crushword;
+  const src = loadRepo('crushword/test/fixtures/cw-rebus-5.yaml');
+  assert.ok(!('maxCellLetters' in cw.toYaml(cw.fromYaml(src).model)));
+  assert.equal(cw.toYaml(cw.fromYaml({ ...src, maxCellLetters: 4 }).model).maxCellLetters, 4);
 });

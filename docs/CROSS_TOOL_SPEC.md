@@ -51,7 +51,7 @@ shows where the cursor is, not what is left to solve.
 Marching Bands scrolls the active clue into view on the desktop, and only when it
 changes, so typing within a clue never moves the page. Spiral and Snake Charmer don't
 scroll their clue lists. Pinned by "the clue list scrolls only when the active clue
-changes" in `e2e/shared.spec.js`.
+changes" in `e2e/marching-bands.spec.js`.
 
 Crushword's desktop clue lists each scroll in their own pane, and each pane follows one
 item (its active clue, else its crossing clue) to its middle, again only when that item

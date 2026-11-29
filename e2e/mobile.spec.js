@@ -23,28 +23,6 @@ const EPS = 1;      // px of slack for sub-pixel layout rounding in viewport bou
 // The first fixture of each tool, where the chrome-only properties (tap targets) run.
 const CHROME_FIXTURES = FIXTURES.filter((f, i) => FIXTURES.findIndex(g => g.tool === f.tool) === i);
 
-// Known breakage, marked test.fail() so the suite stays green while it's recorded:
-// property → fixture key → reason, or { reason, projects } to narrow to some phones.
-// When a fix lands, Playwright reports the case as "expected to fail, but passed" —
-// delete its entry then. Granularity is per (property, fixture): a known-failing case
-// that starts failing for a second reason too stays hidden until the first is fixed.
-const KNOWN_FAILURES = {
-  'view-height': {},
-  'no-hscroll': {},
-  'svg-fits': {},
-  'tap-targets': {},
-  'menu-targets': {},
-  'unobstructed': {},
-  'flush-context': {},
-};
-
-function markKnownFailure(property, fx, testInfo) {
-  const entry = KNOWN_FAILURES[property][fx.key];
-  if (entry === undefined) return;
-  const { reason, projects } = typeof entry === 'string' ? { reason: entry } : entry;
-  test.fail(projects === undefined || projects.includes(testInfo.project.name), reason);
-}
-
 let built;
 let tmpDir;
 test.beforeAll(() => {
@@ -84,16 +62,14 @@ function undersized(page, selector, { heightOnly = false } = {}) {
 
 for (const fx of FIXTURES) {
   test.describe(fx.key, () => {
-    test('the solving view is exactly one screen high', async ({ page }, testInfo) => {
-      markKnownFailure('view-height', fx, testInfo);
+    test('the solving view is exactly one screen high', async ({ page }) => {
       await load(page, fx);
       const box = await page.locator('#solve-view').boundingBox();
       const vp = await page.evaluate(viewport);
       expect(Math.abs(box.height - vp.height)).toBeLessThanOrEqual(EPS);
     });
 
-    test('the page does not scroll horizontally', async ({ page }, testInfo) => {
-      markKnownFailure('no-hscroll', fx, testInfo);
+    test('the page does not scroll horizontally', async ({ page }) => {
       await load(page, fx);
       const { scrollWidth, clientWidth } = await page.evaluate(() => {
         const de = document.documentElement;
@@ -104,8 +80,7 @@ for (const fx of FIXTURES) {
 
     // Distinct from the scroll check: an overflow:hidden ancestor would clip an
     // oversized grid without making the page scrollable.
-    test('the puzzle grid fits within the solving stage', async ({ page }, testInfo) => {
-      markKnownFailure('svg-fits', fx, testInfo);
+    test('the puzzle grid fits within the solving stage', async ({ page }) => {
       await load(page, fx);
       const svg = await page.locator('#puzzle-svg, #ring-svg, #spiral-svg').boundingBox();
       const stage = await page.locator('#solve-stage').boundingBox();
@@ -118,15 +93,13 @@ for (const fx of FIXTURES) {
     // Grid cells are exempt: a large board can't give every cell 44px on a phone. So is
     // a drawn key's width: ten keys across a phone can't be 44px wide, and a real phone
     // keyboard's aren't.
-    if (CHROME_FIXTURES.includes(fx)) test(`every visible button is at least ${MIN_TAP}px square, a key ${MIN_TAP}px tall`, async ({ page }, testInfo) => {
-      markKnownFailure('tap-targets', fx, testInfo);
+    if (CHROME_FIXTURES.includes(fx)) test(`every visible button is at least ${MIN_TAP}px square, a key ${MIN_TAP}px tall`, async ({ page }) => {
       await load(page, fx);
       expect(await undersized(page, 'button:not(#drawn-kb button)'), 'buttons').toEqual([]);
       expect(await undersized(page, '#drawn-kb button', { heightOnly: true }), 'keys').toEqual([]);
     });
 
-    if (CHROME_FIXTURES.includes(fx)) test(`every options-menu item is at least ${MIN_TAP}px square`, async ({ page }, testInfo) => {
-      markKnownFailure('menu-targets', fx, testInfo);
+    if (CHROME_FIXTURES.includes(fx)) test(`every options-menu item is at least ${MIN_TAP}px square`, async ({ page }) => {
       await load(page, fx);
       // A short timeout: an intercepted tap otherwise retries for the whole test timeout.
       await page.locator('#menu-btn').tap({ timeout: 5_000 });
@@ -141,8 +114,7 @@ for (const fx of FIXTURES) {
       expect(await undersized(page, '#help-panel button')).toEqual([]);
     });
 
-    test('no on-screen button or grid cell is covered by another element', async ({ page }, testInfo) => {
-      markKnownFailure('unobstructed', fx, testInfo);
+    test('no on-screen button or grid cell is covered by another element', async ({ page }) => {
       await load(page, fx);
       expect(await obstructed(page), 'at load').toEqual([]);
       await page.evaluate(() => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' }));
@@ -152,8 +124,7 @@ for (const fx of FIXTURES) {
     // The solver scrolls the view flush once; from then on a tapped cell, its clue and
     // the keyboard are all on screen together, since the page never scrolls itself.
     // #solve-bar holds every tool's clue bar, Marching Bands' navigator included.
-    test('with the view scrolled flush, a tapped cell, the clue bar and the keyboard are all on screen', async ({ page }, testInfo) => {
-      markKnownFailure('flush-context', fx, testInfo);
+    test('with the view scrolled flush, a tapped cell, the clue bar and the keyboard are all on screen', async ({ page }) => {
       await load(page, fx);
       await scrollFlush(page);
       const cells = page.locator('.cell');

@@ -1,35 +1,16 @@
 'use strict';
 
-const { test, expect } = require('@playwright/test');
-const fs   = require('fs');
-const path = require('path');
-const yaml = require('js-yaml');
-const { serveStudio } = require('./studio-server');
-const { expectGridFits, expectTabLeavesClues, openGrid, openStudio, openStudioFile, typeBoard: type, showPhase } = require('./helpers');
+// What only the Crushword editor does. What every editor does is in studio.spec.js, as
+// one test per kind. Its keyboard rules are pure functions (model/crushwordEditing.js)
+// with unit tests, so these cover the editor's wiring of them, not each rule again.
 const geometry = require('../studio/src/ui/editors/gridGeometry');
+const {
+  test, expect, openExample, openSizePrompt, newPuzzle, showPhase, typeBoard: type,
+  openGrid, editAsYaml, cellMenuItem,
+} = require('./studio-helpers');
 
-let studio;
-test.beforeAll(async () => { studio = await serveStudio(); });
-test.afterAll(async () => { await studio.close(); });
-
-const REPO = path.resolve(__dirname, '..');
-const EXAMPLE = path.join(REPO, 'examples/crushword.yaml');
-
-// ---- helpers (cells are (row, column), 1-based) ------------------------------
-
-const start = (page) => openStudio(page, studio.url);
-
-async function newGrid(page, rows = 5, cols = 5) {
-  await start(page);
-  await page.locator('#welcome [data-kind="crushword"]').click();
-  await page.locator('#new-size-rows').fill(String(rows));
-  await page.locator('#new-size-cols').fill(String(cols));
-  await page.locator('#new-size-create').click();
-  await expect(page.locator('#board')).toBeVisible();
-}
-
-const openFile = (page, file) => openStudioFile(page, studio.url, file);
-
+// Cells are (row, column), 1-based.
+const newGrid = (page, rows = 5, cols = 5) => newPuzzle(page, 'crushword', { rows, cols });
 const cell = (page, r, c) => page.locator(`rect.grid-cell[data-r="${r - 1}"][data-c="${c - 1}"]`);
 const block = (page, r, c) => page.locator(`rect.grid-block[data-r="${r - 1}"][data-c="${c - 1}"]`);
 const letter = (page, r, c) => page.locator(`text.grid-letter[data-r="${r - 1}"][data-c="${c - 1}"]`);
@@ -39,11 +20,8 @@ async function caretAt(page) {
   return { r: Math.round((box.y - 1.5 - geometry.PAD) / geometry.CELL) + 1, c: Math.round((box.x - 1.5 - geometry.GUTTER) / geometry.CELL) + 1 };
 }
 
-// ---- tests ------------------------------------------------------------------
-
 test('the size prompt previews an empty grid', async ({ page }) => {
-  await start(page);
-  await page.locator('#welcome [data-kind="crushword"]').click();
+  await openSizePrompt(page, 'crushword');
   await expect(page.locator('#new-size-rows')).toHaveValue('15');
   await expect(page.locator('#new-size-cols')).toHaveValue('15');
   await expect(page.locator('#size-preview svg rect')).toHaveCount(225);
@@ -57,8 +35,7 @@ test('the size prompt previews an empty grid', async ({ page }) => {
 });
 
 test('the size prompt explains an out-of-range size', async ({ page }) => {
-  await start(page);
-  await page.locator('#welcome [data-kind="crushword"]').click();
+  await openSizePrompt(page, 'crushword');
   await page.locator('#new-size-rows').fill('30');
   await expect(page.locator('#size-preview svg')).toHaveCount(0);
   await expect(page.locator('#size-summary')).toContainText('Rows and columns must be whole numbers from 3 to 25.');
@@ -90,25 +67,6 @@ test('pasting fills one cell and advances once, as on the puzzle page', async ({
   expect(await caretAt(page)).toEqual({ r: 1, c: 2 });
 });
 
-test('Delete clears the whole cell and keeps the caret in it', async ({ page }) => {
-  await newGrid(page, 5, 5);
-  await cell(page, 1, 1).click();
-  await type(page, 'ab');
-  await page.keyboard.press('Delete');
-  await expect(letter(page, 1, 1)).toHaveCount(0);
-  expect(await caretAt(page)).toEqual({ r: 1, c: 1 });
-});
-
-test('clicking the caret\'s cell again switches direction', async ({ page }) => {
-  await newGrid(page, 5, 5);
-  await cell(page, 2, 2).click();
-  await expect(page.locator('#cut-toggle [data-cut="across"]')).toHaveAttribute('aria-pressed', 'true');
-  await cell(page, 2, 2).click();
-  await expect(page.locator('#cut-toggle [data-cut="down"]')).toHaveAttribute('aria-pressed', 'true');
-  await cell(page, 2, 2).click();
-  await expect(page.locator('#cut-toggle [data-cut="across"]')).toHaveAttribute('aria-pressed', 'true');
-});
-
 test('"#" blocks the cell, moves the caret on and renumbers', async ({ page }) => {
   await newGrid(page, 5, 5);
   await cell(page, 1, 1).click();
@@ -120,31 +78,30 @@ test('"#" blocks the cell, moves the caret on and renumbers', async ({ page }) =
   await expect(page.locator('text.grid-num').first()).toHaveText('1');        // numbering follows the new pattern
 });
 
-test('a block can be selected and opened again', async ({ page }) => {
+test('a block can be selected: a letter typed there says how to open it, and "#" does', async ({ page }) => {
   await newGrid(page, 5, 5);
   await cell(page, 1, 1).click();
   await page.keyboard.press('#');
   await block(page, 1, 1).click();
   expect(await caretAt(page)).toEqual({ r: 1, c: 1 });
   await page.locator('#board-input').focus();
+  await type(page, 'a');
+  await expect(page.locator('#message')).toContainText('This cell is a block. Press # to open it.');
   await page.keyboard.press('#');
   await expect(page.locator('rect.grid-block')).toHaveCount(0);
   await expect(cell(page, 1, 1)).toHaveCount(1);
-  await expect(cell(page, 5, 5)).toHaveCount(1);
 });
 
-test('typing on a selected block says what to do', async ({ page }) => {
-  await newGrid(page, 5, 5);
-  await cell(page, 1, 1).click();
-  await page.keyboard.press('#');
-  await block(page, 1, 1).click();
-  await page.locator('#board-input').focus();
-  await type(page, 'a');
-  await expect(page.locator('#message')).toContainText('This cell is a block. Press # to open it.');
+test('the Cell… menu blocks the cell', async ({ page }) => {
+  await openExample(page, 'crushword');
+  const blocks = () => page.locator('#board .grid-block').count();
+  const before = await blocks();
+  await cellMenuItem(page, 'btn-block');
+  expect(await blocks()).not.toBe(before);
 });
 
 test('grid checks follow the grid', async ({ page }) => {
-  await openFile(page, EXAMPLE);
+  await openExample(page, 'crushword');
   await expect(page.locator('#checks [id^="grid-check-"].ok')).toHaveCount(2);
   await expect(page.locator('#checks [id^="grid-check-"].bad, #checks [id^="grid-check-"].warn')).toHaveCount(0);
   await cell(page, 5, 9).click();
@@ -159,17 +116,8 @@ test('grid checks follow the grid', async ({ page }) => {
   await expect(page.locator('#checks [id^="grid-check-"].warn')).toContainText('2 cells are crossed only once');
 });
 
-test('the Grid popover stays inside the window at 1280×800', async ({ page }) => {
-  await page.setViewportSize({ width: 1280, height: 800 });
-  await openFile(page, EXAMPLE);
-  await openGrid(page);
-  await page.locator('#puzzle-settings #btn-resize').click();
-  await expect(page.locator('#resize-form')).toBeVisible();
-  await expectGridFits(page);
-});
-
 test('Escape closes the Grid popover, and undo inside it reaches the model', async ({ page }) => {
-  await openFile(page, EXAMPLE);
+  await openExample(page, 'crushword');
   await openGrid(page);
   await page.locator('#puzzle-settings #max-cell-letters').fill('2');
   await expect(page.locator('#checks [id^="grid-check-"].bad')).toContainText('more than 2 letters');
@@ -182,7 +130,7 @@ test('Escape closes the Grid popover, and undo inside it reaches the model', asy
 // Sliding onto the default (3) stores nothing, so the YAML matches an untouched puzzle's.
 for (const [value, stored] of [['5', /maxCellLetters: 5/], ['3', /^(?![\s\S]*maxCellLetters)/]]) {
   test(`the letters-per-cell fader at ${value} writes ${value === '3' ? 'no maxCellLetters' : 'maxCellLetters'}`, async ({ page }) => {
-    await openFile(page, EXAMPLE);
+    await openExample(page, 'crushword');
     await openGrid(page);
     const fader = page.locator('#puzzle-settings #max-cell-letters');
     await expect(fader).toHaveValue('3');
@@ -190,13 +138,13 @@ for (const [value, stored] of [['5', /maxCellLetters: 5/], ['3', /^(?![\s\S]*max
     await fader.fill(value);
     await expect(page.locator('#puzzle-settings .fader-ladder .led.lit')).toHaveCount(Number(value));
     await page.keyboard.press('Escape');
-    await page.locator('#btn-edit-yaml').click();
+    await editAsYaml(page);
     await expect(page.locator('#yaml-editor')).toHaveValue(stored);
   });
 }
 
 test('a lower letters-per-cell limit flags full cells and moves typing on sooner', async ({ page }) => {
-  await openFile(page, EXAMPLE);
+  await openExample(page, 'crushword');
   await openGrid(page);
   await page.locator('#puzzle-settings #max-cell-letters').fill('2');
   await expect(page.locator('#checks [id^="grid-check-"].bad')).toContainText('more than 2 letters');
@@ -207,7 +155,7 @@ test('a lower letters-per-cell limit flags full cells and moves typing on sooner
 });
 
 test('resize says what it sets aside, and moves the lost clues to the tray', async ({ page }) => {
-  await openFile(page, EXAMPLE);
+  await openExample(page, 'crushword');
   await openGrid(page);
   await page.locator('#puzzle-settings #btn-resize').click();
   await page.locator('#resize-rows').fill('7');
@@ -225,47 +173,8 @@ test('resize says what it sets aside, and moves the lost clues to the tray', asy
   await expect(page.locator('#orphan-tray .orphan')).toHaveCount(11);
 });
 
-test('the Board phase shows Crushword\'s word list and checks', async ({ page }) => {
-  await openFile(page, EXAMPLE);
-  const src = yaml.load(fs.readFileSync(EXAMPLE, 'utf8'));
-  await expect(page.locator('#word-list .word-row')).toHaveCount(Object.keys(src.across).length + Object.keys(src.down).length);
-  await cell(page, 1, 1).click();
-  await expect(page.locator('.word-row.on')).toHaveCount(1);
-  await expect(page.locator('.word-row.crossing')).toHaveCount(1);
-  await expect(page.locator('#checks')).toContainText('Symmetric');
-});
-
-test('Tab on the board goes from the last across entry into the first down', async ({ page }) => {
-  await newGrid(page, 3, 3);
-  await cell(page, 3, 1).click();   // across 3, the last across entry
-  await page.keyboard.press('Tab');
-  await expect(page.locator('#cut-toggle [data-cut="down"]')).toHaveAttribute('aria-pressed', 'true');
-  expect(await caretAt(page)).toEqual({ r: 1, c: 1 });
-});
-
-test('Tab walks clue to clue and the board follows; Shift+Tab reaches the display-text control', async ({ page, browserName }) => {
-  await openFile(page, EXAMPLE);
-  await showPhase(page, 'clues');
-  const inputs = page.locator('.clue-row .clue-input');
-  await inputs.nth(0).focus();
-  await expect(page.locator('.clue-row.on')).toHaveCount(1);
-  await page.keyboard.press('Tab');
-  await expect(inputs.nth(1)).toBeFocused();
-  await expect(page.locator('.clue-row.on .clue-input')).toBeFocused();
-  await page.keyboard.press('Shift+Tab');
-  // WebKit on macOS skips buttons when Tabbing (a system setting), so the closed
-  // "+ display text" is no stop there; WebKit on Linux stops on it.
-  if (!(browserName === 'webkit' && process.platform === 'darwin')) {
-    await expect(page.locator('.clue-row.on [data-display-text]')).toBeFocused();
-    await page.keyboard.press('Shift+Tab');
-  }
-  await expect(inputs.nth(0)).toBeFocused();
-  // The last clue's Tab leaves the list: no wrap, no trap.
-  await expectTabLeavesClues(page, inputs.last());
-});
-
 test('the display text is edited on the selected row and reports its match', async ({ page }) => {
-  await openFile(page, EXAMPLE);
+  await openExample(page, 'crushword');
   await showPhase(page, 'clues');
   await page.locator('.clue-row .clue-input').first().focus();
   await expect(page.locator('#entry-display')).toHaveCount(0);   // only the quiet control, until opened
@@ -278,37 +187,9 @@ test('the display text is edited on the selected row and reports its match', asy
   await expect(page.locator('#entry-display-status')).toContainText('Doesn’t match');
 });
 
-test('focusing the clue of the entry the caret is in leaves the caret, and a different entry clue moves it', async ({ page }) => {
-  await openFile(page, EXAMPLE);
-  await cell(page, 1, 3).click();
-  await showPhase(page, 'clues');
-  const caret = async () => JSON.stringify(await caretAt(page));
-  const before = await caret();
-  await page.locator('.clue-row.on .clue-input').focus();
-  expect(await caret()).toBe(before);
-  // Another entry's clue moves the caret there, and the keys stay in the clue field.
-  const other = page.locator('.clue-row:not(.on):not(.crossing) .clue-input').first();
-  await other.focus();
-  await expect(page.locator('.clue-row.on .clue-input')).toBeFocused();
-  expect(await caret()).not.toBe(before);
-  await expect(page.locator('#board-input')).not.toBeFocused();
-});
-
 test('a clue field is named by its direction and number', async ({ page }) => {
-  await openFile(page, EXAMPLE);
+  await openExample(page, 'crushword');
   await showPhase(page, 'clues');
   await expect(page.locator('.clue-row[data-cut="across"] .clue-input').first()).toHaveAccessibleName('Clue for Across 1');
   await expect(page.locator('.clue-row[data-cut="down"] .clue-input').first()).toHaveAccessibleName(/^Clue for Down \d+$/);
-});
-
-test('a missing-clue problem focuses that slot\'s clue', async ({ page }) => {
-  await newGrid(page);
-  await page.locator('#problems-chip').click();
-  const item = page.locator('#diagnostics .diag-jump', { hasText: /^Down 3 has no clue\.$/ });
-  await item.click();
-  await expect(page.locator('#phase-steps [data-view="clues"]')).toHaveAttribute('aria-current', 'step');
-  const input = page.locator('.clue-row.on .clue-input');
-  await expect(input).toBeFocused();
-  await expect(page.locator('.clue-row.on')).toHaveAttribute('data-cut', 'down');
-  await expect(input).toHaveAccessibleName('Clue for Down 3');
 });

@@ -1,28 +1,34 @@
 'use strict';
 
+// What the puzzle pages' specs share: driving a page, and building the puzzles they open.
+// The studio's specs have their own, in studio-helpers.js.
 const fs = require('node:fs');
 const path = require('node:path');
 const yaml = require('js-yaml');
-const { expect } = require('@playwright/test');
 const { buildPuzzleFile } = require('../test/helpers');
 
-// Driving letter input: prefer `page.locator('#hidden-input').fill('A')` — it fires the
-// `input` event the engines listen to directly. `page.keyboard.type()` works in the
-// common case but breaks after a native <dialog> interaction, where focus-restoration
-// timing interferes with CDP key injection.
+// ---- puzzle pages ----------------------------------------------------------
 
-// Enters one cell's content. A multi-letter cell is composed: Enter to open, one fill()
-// per letter, Enter to commit, then an explicit ArrowRight to advance the cursor —
-// committing a multi-letter cell does not itself advance it (see docs/CROSS_TOOL_SPEC.md
-// → "Enter / Rebus button — rebus entry") — which keeps board-filling loops that iterate
-// REBUS_CELLS in traversal order working. A single-letter cell is just typed, which
-// advances on its own via the typing auto-advance.
-//
-// ArrowRight matches the typing auto-advance exactly in Snake Charmer (it's the ring's
-// own advanceCell) and Spiral (it's nextInDir in the current direction). In Marching
-// Bands, ArrowRight is spatial rather than the mode-aware nextCell the auto-advance
-// uses — the two agree everywhere except across a row/band boundary, so this only
-// holds while composing cells stay off that boundary.
+// Letters go in through `page.locator('#hidden-input').fill(ch)`, which fires the `input`
+// event the engines read. `page.keyboard` works too, and takes the keydown path on the
+// way, but after a click inside a native <dialog> its keys stop reaching the page (focus
+// restoration races CDP's key injection).
+
+// The page's answers, one per cell in board order (Snake Charmer's ring positions,
+// Spiral's inward cells, the grid row by row in Marching Bands and Crushword), null where
+// the grid has no cell. A hashed page ships none: take them from the plain build of the
+// same puzzle (puzzleDataOf in test/helpers.js).
+const answers = page => page.evaluate(() => window.PUZZLE_DATA.letters);
+
+// The id of the cell `answers(page)[i]` belongs to, and back: ring positions count from 0
+// in Snake Charmer, cell numbers from 1 elsewhere.
+const cellIdAt = (kind, i) => `cell-${kind === 'snake-charmer' ? i : i + 1}`;
+const cellIndex = (kind, cellId) => Number(cellId.slice('cell-'.length)) - (kind === 'snake-charmer' ? 0 : 1);
+
+// Types one cell's content into the active cell of a tool that advances as it types. A
+// multi-letter cell is composed (Enter, its letters, Enter), and committing doesn't
+// advance, so an ArrowRight follows. In Marching Bands ArrowRight is spatial rather than
+// the typing order, so a composed cell must not end a row or band.
 async function typeCell(page, cell) {
   if (cell.length > 1) {
     await page.keyboard.press('Enter');
@@ -34,23 +40,26 @@ async function typeCell(page, cell) {
   }
 }
 
-// { id, letter } pairs for every open Crushword cell, id matching the engine's
-// 1-indexed row-major SVG cell id (r*cols+c+1 = flat letters[] index + 1). A Crushword
-// board has no uniform typing order (some cells belong to only one direction), so it is
-// filled cell by cell by id.
-function cellLetterPairs(letters) {
-  const pairs = [];
-  letters.forEach((letter, i) => { if (letter !== null) pairs.push({ id: i + 1, letter }); });
-  return pairs;
+// Fills a Crushword cell: clicks it, types `text` and commits it with Enter, since a
+// typed cell composes until something commits it.
+async function fillCell(page, cellId, text) {
+  await page.locator('#' + cellId).click();
+  for (const ch of text) await page.locator('#hidden-input').fill(ch.toUpperCase());
+  await page.keyboard.press('Enter');
 }
 
-// Clicks Crushword cell `id`, types `letter` (each character through toTyped), and
-// commits with Enter: a cell short of maxCellLetters stays composing until something
-// commits it, which the last cell of a solve needs.
-async function fillCrushwordCell(page, id, letter, toTyped = ch => ch.toUpperCase()) {
-  await page.locator(`#cell-${id}`).click();
-  for (const ch of letter) await page.locator('#hidden-input').fill(toTyped(ch));
-  await page.keyboard.press('Enter');
+// Fills the board with `letters` (default: the page's answers), shaped as answers()
+// returns them; a null leaves that cell alone. Crushword's cells are filled one by one
+// (fillCell), since some have an entry in one direction only. The other tools advance as
+// they type, so their cursor must start on the first cell, as it does at load.
+async function fillBoard(page, letters) {
+  const data = await page.evaluate(() => ({ kind: window.PUZZLE_DATA.kind, letters: window.PUZZLE_DATA.letters }));
+  const cells = letters || data.letters;
+  for (const [i, cell] of cells.entries()) {
+    if (cell === null) continue;
+    if (data.kind === 'crushword') await fillCell(page, cellIdAt(data.kind, i), cell);
+    else await typeCell(page, cell.toUpperCase());
+  }
 }
 
 // The first Crushword cell, in reading order, with both an across and a down entry
@@ -73,24 +82,6 @@ function findCrushwordCell(page, kind) {
   }, kind);
 }
 
-// Fills every Crushword cell: with `letters` (a hashed page ships none, so its caller
-// supplies them), or else the page's own PUZZLE_DATA.letters.
-async function solveCrushwordBoard(page, { letters, toTyped } = {}) {
-  const board = letters || await page.evaluate(() => window.PUZZLE_DATA.letters);
-  for (const { id, letter } of cellLetterPairs(board)) await fillCrushwordCell(page, id, letter, toTyped);
-}
-
-// A single-letter, keyboard-driven board solve: reads PUZZLE_DATA.letters (nulls
-// filtered out, for Marching Bands' center cell) and presses each as a named key, from
-// whatever cell is active, so the caller places the cursor first. With `wrong`, presses
-// that letter in every cell instead, filling the board wrong. For the ring tools and
-// Marching Bands, whose plain fixtures carry no multi-letter cells: no typeCell()
-// rebus-composing machinery needed.
-async function solveRingBoard(page, { wrong } = {}) {
-  const letters = await page.evaluate(() => window.PUZZLE_DATA.letters.filter(l => l !== null));
-  for (const l of letters) await page.keyboard.press(`Key${(wrong || l).toUpperCase()}`);
-}
-
 // Opens the help menu and clicks one of its rows (`#check-btn`, ...). A real user's path:
 // the rows are in a closed panel until #help-btn opens it.
 async function clickHelpRow(page, rowId) {
@@ -98,25 +89,29 @@ async function clickHelpRow(page, rowId) {
   await page.locator('#help-panel ' + rowId).click();
 }
 
-// Clicks a studio gap line (Snake Charmer's `.rgap`, Marching Bands' `.split-hit`). These
-// lines are axis-aligned, so their boxes have zero width and Playwright calls them
-// hidden: the click must be forced, which also skips its wait for the target to stop
-// moving. Do that wait here. Right after a clue fill the board pane is still settling,
-// and a forced click lands where the line was (about 1 run in 8 in Firefox).
-async function clickGapLine(line) {
-  await line.scrollIntoViewIfNeeded();
-  await line.evaluate(el => new Promise(resolve => {
-    let prev = '', still = 0;
-    const tick = () => {
-      const r = el.getBoundingClientRect();
-      const at = r.x + ',' + r.y;
-      still = at === prev ? still + 1 : 0;
-      prev = at;
-      if (still >= 3) resolve(); else requestAnimationFrame(tick);
-    };
-    tick();
-  }));
-  await line.click({ force: true });
+// Records every varietypack:complete event, on this document and each one loaded after
+// it, and returns a function that reads the details recorded on the current document.
+// The event fires inside the input or click that solves the board, so a read right
+// after that action is final: to show that one did not fire, read once then, rather
+// than waiting.
+async function recordCompletions(page) {
+  const install = () => {
+    if (window.__vpCompletions) return;
+    window.__vpCompletions = [];
+    document.addEventListener('varietypack:complete', e => window.__vpCompletions.push(e.detail));
+  };
+  await page.addInitScript(install);
+  await page.evaluate(install);
+  return () => page.evaluate(() => window.__vpCompletions);
+}
+
+// The puzzle's own save, parsed, or null. Preferences live beside it under `vp:pref:`
+// (docs/CROSS_TOOL_SPEC.md → "localStorage key format").
+function readSave(page) {
+  return page.evaluate(() => {
+    const key = Object.keys(localStorage).find(k => !k.startsWith('vp:pref:'));
+    return key === undefined ? null : JSON.parse(localStorage.getItem(key));
+  });
 }
 
 // Rewrites the puzzle's auto-save on the next load: `edit` mutates the saved payload, and
@@ -127,92 +122,85 @@ async function clickGapLine(line) {
 // asynchronously (the save went missing in about 1 run in 5 when this read it there).
 async function rewriteSaveOnNextLoad(page, edit) {
   const [key, saved] = await page.evaluate(() => {
-    const k = Object.keys(localStorage)[0];
+    const k = Object.keys(localStorage).find(name => !name.startsWith('vp:pref:'));
     return [k, JSON.parse(localStorage.getItem(k))];
   });
   edit(saved);
   await page.addInitScript(([k, v]) => localStorage.setItem(k, v), [key, JSON.stringify(saved)]);
 }
 
-// ---- studio pages ----------------------------------------------------------
+// Answers https://example.com/, where the test puzzles' clue links point, with a stub
+// page, so a test that follows one stays off the network. Call it before the click.
+const stubExampleCom = context =>
+  context.route('https://example.com/**', route => route.fulfill({ contentType: 'text/html', body: '<title>stub</title>' }));
 
-// Loads the studio at `url` and waits for its welcome screen.
-async function openStudio(page, url) {
-  await page.goto(url);
-  await expect(page.locator('#welcome')).toBeVisible();
-}
-
-// Opens a puzzle file in the studio through the Open input and waits for the board.
-async function openStudioFile(page, url, file) {
-  await openStudio(page, url);
-  await page.setInputFiles('#open-input', file);
-  await expect(page.locator('#board')).toBeVisible();
-}
-
-// Clicks `selector`, which starts a download, and returns the downloaded text.
-async function downloadText(page, selector) {
-  const [dl] = await Promise.all([page.waitForEvent('download'), page.locator(selector).click()]);
-  return fs.readFileSync(await dl.path(), 'utf8');
-}
-
-// Types `letters` into the studio board, one fill per character.
-async function typeBoard(page, letters) {
-  for (const ch of letters) await page.locator('#board-input').fill(ch);
+// Writes <dir>/host.html, an auto-sizing host like the README's embedding snippet: an
+// iframe `height` px high at first, showing the page named by its `?p=` query (relative
+// to <dir>), resized from each varietypack:resize message, which window.__resizes
+// records. Serve <dir> with startServer (e2e/studio-server.js) to open it.
+function writeFrameHost(dir, height) {
+  fs.writeFileSync(path.join(dir, 'host.html'), `<!doctype html><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<iframe id="puzzle" style="width:100%;height:${height}px;border:0;display:block"></iframe>
+<script>
+  var frame = document.getElementById('puzzle');
+  frame.src = new URLSearchParams(location.search).get('p');
+  window.__resizes = [];
+  addEventListener('message', function (e) {
+    if (!e.data || e.data.type !== 'varietypack:resize') return;
+    window.__resizes.push(e.data);
+    frame.style.height = e.data.fill ? '100svh' : e.data.height + 'px';
+  });
+</script>`);
 }
 
 // ---- fixture variants ------------------------------------------------------
 
-// Loads `yamlPath`, lets `edit(obj)` mutate it (or return a replacement), writes
-// <dir>/<name>.yaml and builds <dir>/<name>.html from it; returns the html path.
-function buildVariant(yamlPath, edit, name, dir) {
-  const loaded = yaml.load(fs.readFileSync(yamlPath, 'utf8'));
-  const obj = edit(loaded) || loaded;
+// Writes <dir>/<name>.yaml from `puzzle`, a minimal puzzle a test constructs, and builds
+// <dir>/<name>.html from it; returns the html path.
+function buildPuzzle(puzzle, name, dir) {
   const yamlOut = path.join(dir, `${name}.yaml`);
   const htmlOut = path.join(dir, `${name}.html`);
-  fs.writeFileSync(yamlOut, yaml.dump(obj));
+  fs.writeFileSync(yamlOut, yaml.dump(puzzle));
   buildPuzzleFile(yamlOut, htmlOut);
   return htmlOut;
 }
 
-// Opens the Grid popover (the kind's puzzle settings) unless it is already open.
-async function openGrid(page) {
-  if (!(await page.locator('#grid-settings').isVisible())) await page.locator('#btn-grid').click();
-  await expect(page.locator('#grid-settings')).toBeVisible();
+// A Snake Charmer whose first entry, ten cells long, runs past the end of its eight-cell
+// ring, so at cells 0 and 1 both loops are that one entry.
+const SNAKE_CHARMER_LONG_ENTRY = {
+  kind: 'snake-charmer',
+  title: 'Long entry',
+  entries: [
+    { clue: 'Ten cells', answer: 'ABCDEFGHAB' },
+    { clue: 'Three cells', answer: 'CDE' },
+    { clue: 'Three more', answer: 'FGH' },
+  ],
+};
+
+// Loads `yamlPath`, lets `edit(obj)` mutate it (or return a replacement), and builds the
+// result as buildPuzzle does; returns the html path.
+function buildVariant(yamlPath, edit, name, dir) {
+  const loaded = yaml.load(fs.readFileSync(yamlPath, 'utf8'));
+  return buildPuzzle(edit(loaded) || loaded, name, dir);
 }
 
-// Checks that Tab from `lastClue`, the last clue field, leaves the clue lists with no
-// wrap and no trap. Browsers differ on Tab from the page's last focusable element
-// (Firefox stays put), so an input appended after the app gives Tab somewhere to land (an
-// input, not a button: WebKit's Tab skips buttons).
-async function expectTabLeavesClues(page, lastClue) {
-  await page.evaluate(() => {
-    const b = document.createElement('input');
-    b.id = 'tab-probe';
-    document.body.append(b);
-  });
-  await lastClue.focus();
-  await page.keyboard.press('Tab');
-  await expect(page.locator('#tab-probe')).toBeFocused();
+// buildVariant with every clue replaced by `clueFor(n)`, n counting the clues from 1 in
+// the YAML's order, whatever the format's shape.
+function buildWithClues(yamlPath, clueFor, name, dir) {
+  let n = 0;
+  const withClues = v => {
+    if (Array.isArray(v)) return v.map(withClues);
+    if (v === null || typeof v !== 'object') return v;
+    return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, k === 'clue' ? clueFor(++n) : withClues(x)]));
+  };
+  return buildVariant(yamlPath, withClues, name, dir);
 }
 
-// Switches to a phase ('board', 'clues' or 'test') through the toolbar's step control.
-async function showPhase(page, view) {
-  await page.locator(`#phase-steps [data-view="${view}"]`).click();
-}
-
-// The open Grid popover stays inside a 1280-wide window, with no horizontal page scroll.
-async function expectGridFits(page) {
-  const fits = await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
-  expect(fits).toBe(true);
-  const box = await page.locator('#grid-settings').boundingBox();
-  expect(box.x + box.width).toBeLessThanOrEqual(1280);
-  expect(box.x).toBeGreaterThanOrEqual(0);
-}
-
-// Opens the Cell… menu and chooses an item by its id (btn-circle, btn-insert-after, …).
-async function cellMenuItem(page, id) {
-  if (!(await page.locator('#cell-menu').isVisible())) await page.locator('#btn-cell').click();
-  await page.locator(`#cell-menu #${id}`).click();
-}
-
-module.exports = { cellMenuItem, expectGridFits, expectTabLeavesClues, showPhase, openGrid, openStudio, openStudioFile, downloadText, typeBoard, buildVariant, rewriteSaveOnNextLoad, clickGapLine, clickHelpRow, typeCell, cellLetterPairs, fillCrushwordCell, findCrushwordCell, solveCrushwordBoard, solveRingBoard };
+module.exports = {
+  // puzzle pages
+  answers, cellIdAt, cellIndex, clickHelpRow, fillBoard, fillCell, findCrushwordCell, readSave, recordCompletions,
+  rewriteSaveOnNextLoad, stubExampleCom, writeFrameHost,
+  // fixture variants
+  buildPuzzle, buildVariant, buildWithClues, SNAKE_CHARMER_LONG_ENTRY,
+};

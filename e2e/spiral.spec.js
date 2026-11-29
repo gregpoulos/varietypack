@@ -1,9 +1,8 @@
 'use strict';
 
-// Browser-engine behavior specific to Spiral — what node:test can't cover: Tab within a
-// direction, the engine-computed per-puzzle font sizes, the menu button's place in the
-// active-clue bar, and the solved-board restore. Behavior it shares with the other
-// engines lives in e2e/shared.spec.js.
+// Browser-engine behavior specific to Spiral: Tab within a direction, the
+// engine-computed per-puzzle font sizes, and the menu button's place in the active-clue
+// bar. What Spiral shares with the other engines is in e2e/shared.spec.js.
 
 const { test, expect } = require('@playwright/test');
 const path = require('path');
@@ -13,8 +12,7 @@ const { buildPuzzleFile } = require('../test/helpers');
 
 const FIX = path.join(__dirname, '..', 'spiral', 'test', 'fixtures');
 
-let htmlPath;     // non-hashed → PUZZLE_DATA.letters present (one char per cell, 1→N)
-let tmpDir;       // unique temp directory per worker
+let htmlPath, tmpDir;
 
 test.beforeAll(() => {
   tmpDir     = fs.mkdtempSync(path.join(os.tmpdir(), 'sp-e2e-'));
@@ -97,9 +95,7 @@ test('the menu button sits within the active-clue bar, vertically centered again
     page.locator('#menu-btn').boundingBox(),
     page.locator('#active-clue-bar').boundingBox(),
   ]);
-  // The button used to float below the bar as a separate row, costing an
-  // entire extra row of vertical space in a narrow window; it now sits within the
-  // bar's own band instead, costing nothing extra.
+  // Inside the bar's own band, so it costs a narrow window no row of its own.
   expect(btn.y).toBeGreaterThanOrEqual(bar.y);
   expect(btn.y + btn.height).toBeLessThanOrEqual(bar.y + bar.height);
   expect(btn.y - bar.y).toBeCloseTo((bar.y + bar.height) - (btn.y + btn.height), 1); // centered

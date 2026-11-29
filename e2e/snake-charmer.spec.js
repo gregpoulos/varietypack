@@ -1,31 +1,27 @@
 'use strict';
 
-// Browser-engine behavior specific to Snake Charmer — what node:test can't cover: the
-// ring's own navigation and cross-loop highlighting, its menu/controls geometry, and the
-// touch-tap path into composition (WebKit only). Behavior it shares with the other
-// engines lives in e2e/shared.spec.js. Cell and letter ids here are 0-indexed (cell-0
-// is the first ring cell), unlike Spiral and Marching Bands.
+// Browser-engine behavior specific to Snake Charmer: the ring's own navigation and
+// cross-loop highlighting, the menu's place in the clue bar, and the touch-tap path into
+// composition (WebKit only). What it shares with the other engines is in
+// e2e/shared.spec.js. Cell ids count ring positions from 0 (cell-0 is the first).
 
 const { test, expect } = require('@playwright/test');
 const path = require('path');
 const os   = require('os');
 const fs   = require('fs');
-const { buildPuzzleFile } = require('../test/helpers');
-const { typeCell } = require('./helpers');
+const { buildPuzzleFile, puzzleDataOf } = require('../test/helpers');
+const { buildPuzzle, fillBoard, recordCompletions, SNAKE_CHARMER_LONG_ENTRY } = require('./helpers');
 
 const FIX = path.join(__dirname, '..', 'snake-charmer', 'test', 'fixtures');
 
-let htmlPath;     // non-hashed → PUZZLE_DATA.letters present (one char per ring position)
-let rebusPath;        // non-hashed rebus fixture
-let rebusHashedPath;  // hashed rebus fixture
-let tmpDir;       // unique temp directory per worker
+let htmlPath, rebusPath, rebusHashedPath, tmpDir;
 
 test.beforeAll(() => {
-  tmpDir     = fs.mkdtempSync(path.join(os.tmpdir(), 'sc-e2e-'));
-  htmlPath   = path.join(tmpDir, 'puzzle.html');
-  buildPuzzleFile(path.join(FIX, 'circle-8.yaml'),         htmlPath);
+  tmpDir          = fs.mkdtempSync(path.join(os.tmpdir(), 'sc-e2e-'));
+  htmlPath        = path.join(tmpDir, 'puzzle.html');
   rebusPath       = path.join(tmpDir, 'rebus.html');
   rebusHashedPath = path.join(tmpDir, 'rebus-hashed.html');
+  buildPuzzleFile(path.join(FIX, 'circle-8.yaml'),        htmlPath);
   buildPuzzleFile(path.join(FIX, 'rebus-8.yaml'),         rebusPath);
   buildPuzzleFile(path.join(FIX, 'rebus-8.muddled.yaml'), rebusHashedPath);
 });
@@ -83,45 +79,13 @@ test('the options menu panel opens below the menu button, not over it', async ({
     page.locator('#menu-panel').boundingBox(),
   ]);
   // A panel over the button would hide the only control that closes it. In this tool
-  // the button sits inside #active-clue-bar (see the test above), and both it and the
-  // panel are positioned against --active-clue-bar-space (theme-components.css).
+  // the button sits inside #active-clue-bar (e2e/spiral.spec.js pins that), and both it
+  // and the panel are positioned against --active-clue-bar-space (theme-components.css).
   expect(panel.y).toBeGreaterThanOrEqual(btn.y + btn.height);
 
-  // And #menu-btn must still be clickable to close the menu — the actual symptom
-  // a naive geometry check alone wouldn't catch, since it wouldn't know the panel
-  // being merely adjacent-but-not-overlapping is what makes the click land on it.
+  // And a click on the button, not on the panel beside it, still closes the menu.
   await page.click('#menu-btn');
   await expect(page.locator('#menu-panel')).toBeHidden();
-});
-
-// Ring cells in traversal order for snake-charmer/test/fixtures/rebus-8.yaml.
-const REBUS_CELLS = ['A', 'BB', 'C', 'DDD', 'E', 'F', 'GGGG', 'H'];
-
-test('arrowing away from a composing cell commits it', async ({ page }) => {
-  await page.goto('file://' + rebusPath);
-  await ready(page);
-
-  await page.keyboard.press('Enter');
-  await page.locator('#hidden-input').fill('B');
-  await page.locator('#hidden-input').fill('B');
-  await page.keyboard.press('ArrowRight');
-
-  await expect(page.locator('#cell-0')).not.toHaveClass(/composing/);
-  await expect(page.locator('#letter-0')).toHaveText('BB');
-});
-
-test('Backspace deletes one letter at a time while composing', async ({ page }) => {
-  await page.goto('file://' + rebusPath);
-  await ready(page);
-
-  await page.keyboard.press('Enter');
-  for (const ch of ['D', 'D', 'D']) await page.locator('#hidden-input').fill(ch);
-  await expect(page.locator('#letter-0')).toHaveText('DDD');
-  await expect(page.locator('#letter-0')).toHaveClass(/len-3/);
-
-  await page.keyboard.press('Backspace');
-  await expect(page.locator('#letter-0')).toHaveText('DD');
-  await expect(page.locator('#letter-0')).toHaveClass(/len-2/);
 });
 
 // The regression that a Chromium-only suite could not see. #rebus-btn preserves focus by
@@ -151,37 +115,30 @@ test.describe('touch input', () => {
   });
 });
 
+// Completion can fire from inside focusCell's commitIfMoved → commit → onCommit →
+// checkIfFilled chain, not only from the explicit Enter-commits path. Every other solve
+// commits its last cell with Enter or by typing; this one commits it by moving off it.
 test('composing the final cell and moving the cursor instead of pressing Enter still completes the board', async ({ page }) => {
-  // Completion can fire from inside focusCell's commitIfMoved → commit → onCommit →
-  // checkIfFilled chain, not only from the explicit Enter-commits path.
-  // Every other completion e2e finishes via typeCell(), which always commits with
-  // Enter — this is the only test that commits the winning cell by moving the cursor.
   await page.goto('file://' + rebusHashedPath);
   await ready(page);
+  const completions = await recordCompletions(page);
+  // The hashed build ships no answers; the plain build of the same puzzle does.
+  const answers = puzzleDataOf(fs.readFileSync(rebusPath, 'utf8')).letters;
+  const last = answers.length - 1;
+  await fillBoard(page, answers.with(last, null));
 
-  const events = [];
-  await page.exposeFunction('__vpComplete', d => events.push(d));
-  await page.evaluate(() => {
-    document.querySelector('.puzzle-main')
-      .addEventListener('varietypack:complete', e => window.__vpComplete(e.detail));
-  });
-
-  for (let i = 0; i < REBUS_CELLS.length - 1; i++) await typeCell(page, REBUS_CELLS[i]);
-
-  // Compose the final cell manually and commit it by moving the cursor — no second Enter.
-  const lastCell = REBUS_CELLS[REBUS_CELLS.length - 1];
+  // Compose the final cell and commit it by moving the cursor: no second Enter.
   await page.keyboard.press('Enter');
-  for (const ch of lastCell) await page.locator('#hidden-input').fill(ch);
+  for (const ch of answers[last].toUpperCase()) await page.locator('#hidden-input').fill(ch);
   await page.keyboard.press('ArrowRight');
 
-  // Confirm ArrowRight actually moved off the composing cell (wrapped to ring position 0)
-  // rather than clamping in place — a same-cell focus would make commitIfMoved a no-op
-  // and any completion below would be coincidental, not evidence of the commit-by-move
-  // path.
-  expect(await activeCellNum(page)).not.toBe(REBUS_CELLS.length - 1);
+  // ArrowRight really moved off the composing cell (wrapping to ring position 0): a
+  // same-cell focus would make commitIfMoved a no-op, and a completion below
+  // coincidental.
+  expect(await activeCellNum(page)).not.toBe(last);
 
   await expect(page.locator('#congrats-dialog')).toHaveJSProperty('open', true);
-  await expect.poll(() => events.length).toBe(1);
+  expect(await completions()).toHaveLength(1);
 });
 
 // The clue bar and the secondary-entry highlight are re-derived from the cursor on
@@ -250,18 +207,7 @@ test('the clue bar and secondary-entry highlight track the active cell', async (
 // loops belong to the same entry. There the cross-loop highlight has nothing to add: no
 // secondary cells or clue, and the bar's second row is hidden without the bar resizing.
 test('an entry longer than the ring is never shown as its own secondary', async ({ page }) => {
-  const src = path.join(tmpDir, 'long-entry.yaml');
-  fs.writeFileSync(src, [
-    'kind: snake-charmer',
-    'title: Long entry',
-    'entries:',
-    '  - { clue: "Ten cells", answer: ABCDEFGHAB }',   // ring 0-7, then 0-1 again
-    '  - { clue: "Three cells", answer: CDE }',
-    '  - { clue: "Three more", answer: FGH }',
-  ].join('\n'));
-  const out = path.join(tmpDir, 'long-entry.html');
-  buildPuzzleFile(src, out);
-  await page.goto(`file://${out}`);
+  await page.goto('file://' + buildPuzzle(SNAKE_CHARMER_LONG_ENTRY, 'long-entry', tmpDir));
   await ready(page);
 
   const row = page.locator('#active-clue-secondary');

@@ -1,22 +1,21 @@
 'use strict';
 
-// Browser-engine behavior specific to Crushword — what node:test can't cover: the
-// window-high desktop layout (per-list panes, no clue bar, the stacked fallback and the
-// switch between them), entry-based Tab navigation, direction auto-flip, and
-// cursor movement and editing inside multi-letter cells (every cell composes on its own
-// keystrokes, so there is no rebus button). Behavior it shares with the other engines
-// lives in e2e/shared.spec.js; its menu-button test stays here because it starts from a
-// different fixture and asserts that confirming Clear also closes the menu.
+// Browser-engine behavior specific to Crushword: the window-high desktop layout (a pane
+// per clue list, the crossings panel, the stacked fallback and the switch between them),
+// direction auto-flip, and typing inside multi-letter cells, where every cell composes as
+// it is typed (docs/CROSS_TOOL_SPEC.md → "Crushword — explicit-commit typing"). What
+// Crushword shares with the other engines is in e2e/shared.spec.js.
 
 const { test, expect } = require('@playwright/test');
-const assert = require('node:assert/strict');
 const path = require('path');
 const os   = require('os');
 const fs   = require('fs');
 const { buildPuzzleFile } = require('../test/helpers');
 const { startServer } = require('./studio-server');
-const { cellLetterPairs, clickHelpRow, fillCrushwordCell, findCrushwordCell, solveCrushwordBoard } = require('./helpers');
-const { sha256hex } = require('../shared/sha256hex.mjs');
+const {
+  answers, buildPuzzle, cellIdAt, clickHelpRow, fillBoard, fillCell, findCrushwordCell, recordCompletions,
+  stubExampleCom, writeFrameHost,
+} = require('./helpers');
 
 const FIX = path.join(__dirname, '..', 'crushword', 'test', 'fixtures');
 
@@ -26,11 +25,10 @@ test.beforeAll(() => {
   tmpDir     = fs.mkdtempSync(path.join(os.tmpdir(), 'cw-e2e-'));
   htmlPath   = path.join(tmpDir, 'puzzle.html');
   hashedPath = path.join(tmpDir, 'puzzle-hashed.html');
+  rebusPath  = path.join(tmpDir, 'rebus.html');
   buildPuzzleFile(path.join(FIX, 'cw-9.yaml'),          htmlPath);
   buildPuzzleFile(path.join(FIX, 'cw-9.muddled.yaml'),  hashedPath);
-
-  rebusPath       = path.join(tmpDir, 'rebus.html');
-  buildPuzzleFile(path.join(FIX, 'cw-rebus-5.yaml'),         rebusPath);
+  buildPuzzleFile(path.join(FIX, 'cw-rebus-5.yaml'),    rebusPath);
 });
 
 test.afterAll(() => {
@@ -42,111 +40,49 @@ async function ready(page) {
   await page.evaluate(() => document.getElementById('hidden-input').focus());
 }
 
-async function boardLetters(page) {
-  return page.evaluate(() => window.PUZZLE_DATA.letters);
+// The board's open cells in reading order, each { id, answer }.
+const openCells = async page => (await answers(page))
+  .flatMap((answer, i) => (answer === null ? [] : [{ id: cellIdAt('crushword', i), answer }]));
+const letterOf = (page, cellId) => page.locator('#' + cellId.replace('cell-', 'letter-'));
+
+// A fully open 3×3 grid, so every cell has an entry each way; `edit` changes a copy.
+// Builds <tmpDir>/<name>.html from it and returns the path.
+function buildTinyGrid(name, edit = () => {}) {
+  const puzzle = {
+    kind: 'crushword',
+    title: 'Tiny grid',
+    grid: ['...', '...', '...'],
+    across: { 1: { clue: 'a', answer: 'CAT' }, 4: { clue: 'b', answer: 'DOG' }, 5: { clue: 'c', answer: 'ANT' } },
+    down: { 1: { clue: 'd', answer: 'CDA' }, 2: { clue: 'e', answer: 'AON' }, 3: { clue: 'f', answer: 'TGT' } },
+  };
+  edit(puzzle);
+  return buildPuzzle(puzzle, name, tmpDir);
 }
 
-test('clue and instructions text render markdown formatting, not literal syntax', async ({ page }) => {
-  // A dedicated, minimally constructed puzzle (docs/TESTING.md's
-  // philosophy prefers this over perturbing a shared fixture used by many
-  // other tests) — the markdown *parsing* itself is unit-tested exhaustively
-  // in shared/test/renderMarkdown.test.js; this only proves the wiring
-  // (processEntries -> PUZZLE_DATA -> innerHTML) actually reaches the DOM.
-  const yamlPath = path.join(tmpDir, 'markdown-test.yaml');
-  const htmlPath = path.join(tmpDir, 'markdown-test.html');
-  fs.writeFileSync(yamlPath, [
-    'kind: crushword',
-    'themeTokens: { color-link: "#123456" }',
-    'title: "Markdown Test"',
-    'instructions: "Solve it. **Enjoy!**\\n\\nSecond paragraph with a [link](https://example.com)."',
-    'grid:',
-    '  - "..."',
-    '  - "..."',
-    '  - "..."',
-    'across:',
-    '  1:',
-    '    clue: "**Bold**, *italic*, `code`, [link](https://x.com), ~~strike~~, H~2~O, 29^th^, :smile:"',
-    '    answer: "CAT"',
-    '  4:',
-    '    clue: "d"',
-    '    answer: "DOG"',
-    '  5:',
-    '    clue: "e"',
-    '    answer: "ANT"',
-    'down:',
-    '  1:',
-    '    clue: "f"',
-    '    answer: "CDA"',
-    '  2:',
-    '    clue: "g"',
-    '    answer: "AON"',
-    '  3:',
-    '    clue: "h"',
-    '    answer: "TGT"',
-  ].join('\n'));
-  buildPuzzleFile(yamlPath, htmlPath);
-
-  await page.goto('file://' + htmlPath);
+// renderInstructions and the theme's link color, both shared, through one engine. That
+// every engine's clue lists render a clue's markdown is e2e/shared.spec.js's; the
+// markdown itself is shared/test/renderMarkdown.test.js's.
+test('instructions render their markdown, and links take the theme\'s link color', async ({ page }) => {
+  const out = buildTinyGrid('markdown', p => {
+    p.themeTokens = { 'color-link': '#123456' };
+    p.instructions = 'Solve it. **Enjoy!**\n\nSecond paragraph with a [link](https://example.com).';
+    p.across[1].clue = 'See [this](https://example.com)';
+  });
+  await page.goto('file://' + out);
   await ready(page);
 
-  // A link takes the theme's link color, in a clue and in the instructions alike. An
-  // overridden token, since the default is the color a browser gives a link anyway.
+  await expect(page.locator('#instructions p')).toHaveCount(2);
+  await expect(page.locator('#instructions p strong')).toHaveText('Enjoy!');
+  // An overridden token, since the default is the color a browser gives a link anyway.
   for (const sel of ['#across-clues .clue-text a', '#instructions a']) {
     await expect(page.locator(sel)).toHaveCSS('color', 'rgb(18, 52, 86)');
   }
-
-  const clueHtml = await page.locator('#across-clues .clue-item').first().locator('.clue-text').innerHTML();
-  assert.match(clueHtml, /<strong>Bold<\/strong>/);
-  assert.match(clueHtml, /<em>italic<\/em>/);
-  assert.match(clueHtml, /<code>code<\/code>/);
-  // target="_blank"/rel — see the click-guard test below for why this matters
-  // beyond convention: without it, clicking a clue link would navigate the
-  // puzzle page itself away.
-  assert.match(clueHtml, /<a href="https:\/\/x\.com" target="_blank" rel="noopener noreferrer">link<\/a>/);
-  assert.match(clueHtml, /<s>strike<\/s>/);
-  assert.match(clueHtml, /H<sub>2<\/sub>O/);
-  assert.match(clueHtml, /29<sup>th<\/sup>/);
-  await expect(page.locator('#across-clues .clue-item').first().locator('.clue-text')).toContainText('😄');
-
-  const instructionsHtml = await page.locator('#instructions').innerHTML();
-  assert.match(instructionsHtml, /<p>Solve it\. <strong>Enjoy!<\/strong><\/p>/);
-  assert.match(instructionsHtml, /<p>Second paragraph with a <a href="https:\/\/example\.com" target="_blank" rel="noopener noreferrer">link<\/a>\.<\/p>/);
 });
 
 test('clicking a link inside a clue opens it in a new tab without also selecting that entry', async ({ page, context }) => {
-  const yamlPath = path.join(tmpDir, 'markdown-link-click.yaml');
-  const htmlPath = path.join(tmpDir, 'markdown-link-click.html');
-  fs.writeFileSync(yamlPath, [
-    'kind: crushword',
-    'title: "Markdown Link Click Test"',
-    'grid:',
-    '  - "..."',
-    '  - "..."',
-    '  - "..."',
-    'across:',
-    '  1:',
-    '    clue: "a"',
-    '    answer: "CAT"',
-    '  4:',
-    '    clue: "See [reference](https://example.com) for background"',
-    '    answer: "DOG"',
-    '  5:',
-    '    clue: "c"',
-    '    answer: "ANT"',
-    'down:',
-    '  1:',
-    '    clue: "d"',
-    '    answer: "CDA"',
-    '  2:',
-    '    clue: "e"',
-    '    answer: "AON"',
-    '  3:',
-    '    clue: "f"',
-    '    answer: "TGT"',
-  ].join('\n'));
-  buildPuzzleFile(yamlPath, htmlPath);
-
-  await page.goto('file://' + htmlPath);
+  await stubExampleCom(context);
+  const out = buildTinyGrid('link-click', p => { p.across[4].clue = 'See [reference](https://example.com) for background'; });
+  await page.goto('file://' + out);
   await ready(page);
 
   // Entry 1 (cell-1) is active by default; entry 4's clue holds the link.
@@ -160,11 +96,9 @@ test('clicking a link inside a clue opens it in a new tab without also selecting
   expect(popup.url()).toBe('https://example.com/');
   await popup.close();
 
-  // The click landed on the link, not the surrounding <li> — the active
-  // cell/entry must be unchanged, proving the e.target.closest('a') guard
-  // suppressed the clue-item's own click-to-select handler.
-  const after = await page.locator('#puzzle-svg .cell.active-cell').getAttribute('id');
-  expect(after).toBe(before);
+  // The click landed on the link, not on its clue, whose own handler would have made
+  // entry 4 active.
+  expect(await page.locator('#puzzle-svg .cell.active-cell').getAttribute('id')).toBe(before);
 });
 
 test('Tab walks the across entries, then the down entries, then wraps; Shift+Tab reverses', async ({ page }) => {
@@ -178,33 +112,30 @@ test('Tab walks the across entries, then the down entries, then wraps; Shift+Tab
     ...(await nums('down')).map(n => ['down', n]),
   ];
 
-  async function activeClue() {
-    return page.evaluate(() => {
-      const li = document.querySelector('.clue-item.active-clue');
-      return [li.closest('#across-clues') ? 'across' : 'down',
-        Number(li.querySelector('.clue-num').textContent.replace('.', ''))];
-    });
-  }
+  const activeClue = () => page.evaluate(() => {
+    const li = document.querySelector('.clue-item.active-clue');
+    return [li.closest('#across-clues') ? 'across' : 'down',
+      Number(li.querySelector('.clue-num').textContent.replace('.', ''))];
+  });
 
-  expect(await activeClue(page)).toEqual(entries[0]);
+  expect(await activeClue()).toEqual(entries[0]);
   for (let i = 1; i < entries.length; i++) {
     await page.keyboard.press('Tab');
-    expect(await activeClue(page)).toEqual(entries[i]);
+    expect(await activeClue()).toEqual(entries[i]);
   }
   await page.keyboard.press('Tab'); // the last down entry wraps to the first across
-  expect(await activeClue(page)).toEqual(entries[0]);
+  expect(await activeClue()).toEqual(entries[0]);
 
   await page.keyboard.press('Shift+Tab'); // and back from the first across to the last down
-  expect(await activeClue(page)).toEqual(entries[entries.length - 1]);
+  expect(await activeClue()).toEqual(entries[entries.length - 1]);
 });
 
 test('period key toggles direction without moving the cursor; clicking the active cell does the same', async ({ page }) => {
   await page.goto('file://' + htmlPath);
   await ready(page);
 
-  // No dedicated direction-toggle control (removed to save vertical space) —
-  // which clue column shows the active-clue highlight is the observable
-  // signal of the current direction instead.
+  // Crushword has no direction toggle, so the clue list holding the active clue is what
+  // shows the direction.
   const before = await page.locator('#puzzle-svg .cell.active-cell').getAttribute('id');
   await expect(page.locator('#across-clues .clue-item.active-clue')).toHaveCount(1);
   await expect(page.locator('#down-clues .clue-item.active-clue')).toHaveCount(0);
@@ -236,43 +167,10 @@ test('clicking a Down clue sets direction to down and focuses its first cell', a
   expect(activeClueNum).toBe(firstDownNum);
 });
 
+// In the tiny grid every cell has an entry each way, so the switch always has somewhere
+// to land, and no auto-flip muddies which rule the test pins.
 test('Up/Down crossing into a new cell switches to Down; Left/Right crossing switches back to Across', async ({ page }) => {
-  // A fully-open 3x3 grid, so every cell belongs to both an across and a
-  // down entry — the switch always has somewhere valid to land, with no
-  // auto-flip fallback muddying which behavior the test is pinning.
-  const yamlPath = path.join(tmpDir, 'direction-switch.yaml');
-  const switchHtmlPath = path.join(tmpDir, 'direction-switch.html');
-  fs.writeFileSync(yamlPath, [
-    'kind: crushword',
-    'title: "Direction Switch Test"',
-    'grid:',
-    '  - "..."',
-    '  - "..."',
-    '  - "..."',
-    'across:',
-    '  1:',
-    '    clue: "a"',
-    '    answer: "CAT"',
-    '  4:',
-    '    clue: "b"',
-    '    answer: "DOG"',
-    '  5:',
-    '    clue: "c"',
-    '    answer: "ANT"',
-    'down:',
-    '  1:',
-    '    clue: "d"',
-    '    answer: "CDA"',
-    '  2:',
-    '    clue: "e"',
-    '    answer: "AON"',
-    '  3:',
-    '    clue: "f"',
-    '    answer: "TGT"',
-  ].join('\n'));
-  buildPuzzleFile(yamlPath, switchHtmlPath);
-
-  await page.goto('file://' + switchHtmlPath);
+  await page.goto('file://' + buildTinyGrid('direction-switch'));
   await ready(page);
 
   // Starts on cell 1 (top-left), Across.
@@ -807,31 +705,6 @@ test('hashed mode does not auto-advance on a keystroke either, and the board-com
   await expect(page.locator('#check-btn')).toHaveCount(0);
 });
 
-test('a hashed puzzle solves end to end and its preimage matches boardHash', async ({ page }) => {
-  await page.goto('file://' + hashedPath);
-  await ready(page);
-
-  const events = [];
-  await page.exposeFunction('__vpComplete', d => events.push(d));
-  await page.evaluate(() => {
-    document.querySelector('.puzzle-main')
-      .addEventListener('varietypack:complete', e => window.__vpComplete(e.detail));
-  });
-
-  // The hashed build carries no `letters`; solve using the non-hashed build's
-  // solution, which is built from the identical source YAML (cw-9.yaml).
-  const plainHtml = fs.readFileSync(htmlPath, 'utf8');
-  const plainMatch = plainHtml.match(/window\.PUZZLE_DATA = ([\s\S]*?);\s*<\/script>/);
-  const plainData = JSON.parse(plainMatch[1]);
-
-  await solveCrushwordBoard(page, { letters: plainData.letters });
-
-  await expect.poll(() => events.length).toBe(1);
-  const detail = events[0];
-  const recomputed = sha256hex(detail.solution);
-  expect(recomputed).toBe(detail.boardHash);
-});
-
 test('the menu button does not overlap the grid on a narrow viewport', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 667 }); // a narrow window or embed: the stacked fallback
   await page.goto('file://' + htmlPath); // cw-9.yaml: a 9-column grid, wide enough to reach the viewport edge here
@@ -856,239 +729,153 @@ test('the menu button does not overlap the grid on a narrow viewport', async ({ 
   expect(covered).toBe(false);
 });
 
-// The options menu is shared code (setupOptionsMenu, via setupControls), so this one tool
-// covers it; every engine opens it in e2e/shared.spec.js's options menu tests.
-test('menu button opens the options menu holding Clear; outside click and Escape both close it and restore focus', async ({ page }) => {
-  // rebusPath (not htmlPath): cw-9.yaml's top-left cell is blocked, so #letter-1
-  // doesn't exist there; cw-rebus-5.yaml's is open.
-  await page.goto(`file://${rebusPath}`);
-  await ready(page);
+// ---- Help on a composing cell ---------------------------------------------------------
+// Every cell composes as it is typed, so Check and Reveal meet a composing cell on nearly
+// every use, which the other tools see only mid-rebus.
 
-  const panel = page.locator('#menu-panel');
-  const clearBtn = page.locator('#clear-btn');
-  await expect(panel).toBeHidden();
-  await expect(clearBtn).toBeHidden();
-
-  await page.click('#menu-btn');
-  await expect(panel).toBeVisible();
-  await expect(clearBtn).toBeVisible();
-
-  // Outside click closes it and restores puzzle focus — a viewport corner is
-  // guaranteed to miss both #menu-btn (top-right) and #menu-panel below it.
-  const firstCell = page.locator('#letter-1');
-  await expect(firstCell).toHaveText('');
-  await page.mouse.click(5, 5);
-  await expect(panel).toBeHidden();
-  await page.keyboard.type('A');
-  await expect(firstCell).toHaveText('A');
-
-  // Escape closes it too.
-  await page.evaluate(() => document.getElementById('hidden-input').focus());
-  await page.click('#menu-btn');
-  await expect(panel).toBeVisible();
-  await page.keyboard.press('Escape');
-  await expect(panel).toBeHidden();
-
-  // Confirming Clear (the two-click arm/confirm sequence) also closes the menu
-  // on its own, rather than leaving the solver to dismiss it by hand.
-  await page.click('#menu-btn');
-  await expect(panel).toBeVisible();
-  await clearBtn.click();   // arms
-  await clearBtn.click();   // confirms
-  await expect(panel).toBeHidden();
-});
-
-// The menu is no modal: typing while it's open types into the puzzle and closes it, the
-// same whether or not a click in the menu came first. A bare modifier is not typing.
-test('typing with the options menu open types into the puzzle and closes the menu', async ({ page }) => {
-  await page.goto(`file://${rebusPath}`);
-  await ready(page);
-  const panel = page.locator('#menu-panel');
-  const firstCell = page.locator('#letter-1');
-
-  await page.click('#menu-btn');
-  await page.keyboard.press('Shift');
-  await expect(panel).toBeVisible();
-  await page.keyboard.type('A');
-  await expect(firstCell).toHaveText('A');
-  await expect(panel).toBeHidden();
-
-  await page.click('#menu-btn');
-  await page.click('#menu-panel', { position: { x: 2, y: 2 } }); // inside the panel, on no row
-  await page.keyboard.type('B');
-  await expect(firstCell).toHaveText('AB');
-  await expect(panel).toBeHidden();
-});
-
-// Every Crushword cell composes on its own keystrokes, and a composing cell is not
-// filled (composer.isCellFilled), so a clue gains .filled only when its last cell commits
-// — not as the letter is typed. A decision, not an accident: docs/CROSS_TOOL_SPEC.md →
-// "Filled clues".
+// A composing cell is not filled (composer.isCellFilled), so a clue gains .filled only
+// when its last cell commits (docs/CROSS_TOOL_SPEC.md → "Filled clues").
 test('a clue gains .filled when its last cell commits, not while that cell is still being typed', async ({ page }) => {
   await page.goto('file://' + htmlPath);
   await ready(page);
-
-  const letters = await boardLetters(page);
-  const pairs = cellLetterPairs(letters);
-  const last = pairs.pop();
-  for (const { id, letter } of pairs) await fillCrushwordCell(page, id, letter);
+  const cells = await openCells(page);
+  const last = cells.pop();
+  for (const { id, answer } of cells) await fillCell(page, id, answer);
 
   const total = await page.locator('.clue-item').count();
   const before = await page.locator('.clue-item.filled').count();
 
-  await page.locator(`#cell-${last.id}`).click();
-  await page.locator('#hidden-input').fill(last.letter.toUpperCase());
-  await expect(page.locator(`#letter-${last.id}`)).toHaveText(last.letter.toUpperCase());
+  await page.locator('#' + last.id).click();
+  await page.locator('#hidden-input').fill(last.answer.toUpperCase());
+  await expect(letterOf(page, last.id)).toHaveText(last.answer.toUpperCase());
   await expect(page.locator('.clue-item.filled')).toHaveCount(before);
 
   await page.keyboard.press('Enter');
   await expect(page.locator('.clue-item.filled')).toHaveCount(total);
 });
 
-// Every Crushword cell composes on its own keystrokes, so Reveal cell meets a composing
-// cell on nearly every use. It ends the composition without committing the half-typed
-// prefix (shared/engine-state.mjs → revealCells), so the cell is never correct and
-// composing at once.
+// Reveal ends the composition without committing the half-typed prefix (revealCells), so
+// the cell is never correct and composing at once.
 test('Reveal cell on a half-typed cell ends the composition and leaves it correct', async ({ page }) => {
   await page.goto('file://' + htmlPath);
   await ready(page);
-  const { id, letter } = cellLetterPairs(await boardLetters(page))[0];
+  const [{ id, answer }] = await openCells(page);
 
-  await page.locator(`#cell-${id}`).click();
+  await page.locator('#' + id).click();
   await page.locator('#hidden-input').fill('Z'); // typed, not committed
-  await expect(page.locator(`#cell-${id}`)).toHaveClass(/composing/);
+  await expect(page.locator('#' + id)).toHaveClass(/composing/);
   await expect(page.locator('#reveal-btn')).toBeEnabled();
 
   await clickHelpRow(page, '#reveal-btn');
-  await expect(page.locator(`#cell-${id}`)).not.toHaveClass(/composing/);
-  await expect(page.locator(`#cell-${id}`)).toHaveAttribute('data-mark');
-  await expect(page.locator(`#letter-${id}`)).toHaveText(new RegExp(`^${letter}$`, 'i'));
+  await expect(page.locator('#' + id)).not.toHaveClass(/composing/);
+  await expect(page.locator('#' + id)).toHaveAttribute('data-mark');
+  await expect(letterOf(page, id)).toHaveText(answer.toUpperCase());
 
   // The revealed cell is locked: a letter typed on it is dropped and the cursor moves on.
   await page.locator('#hidden-input').fill('Q');
-  await expect(page.locator(`#cell-${id}`)).toHaveAttribute('data-mark', 'revealed');
-  await expect(page.locator(`#cell-${id}`)).not.toHaveClass(/composing|active-cell/);
-  await expect(page.locator(`#letter-${id}`)).toHaveText(new RegExp(`^${letter}$`, 'i'));
+  await expect(page.locator('#' + id)).toHaveAttribute('data-mark', 'revealed');
+  await expect(page.locator('#' + id)).not.toHaveClass(/composing|active-cell/);
+  await expect(letterOf(page, id)).toHaveText(answer.toUpperCase());
 });
 
 test('revealing the last cell while it is half-typed completes the puzzle once', async ({ page }) => {
   await page.goto('file://' + htmlPath);
   await ready(page);
-  const events = [];
-  await page.exposeFunction('__vpComplete', d => events.push(d));
-  await page.evaluate(() => {
-    document.querySelector('.puzzle-main')
-      .addEventListener('varietypack:complete', e => window.__vpComplete(e.detail));
-  });
-  const pairs = cellLetterPairs(await boardLetters(page));
-  const last = pairs.pop();
-  for (const { id, letter } of pairs) await fillCrushwordCell(page, id, letter);
+  const completions = await recordCompletions(page);
+  const cells = await openCells(page);
+  const last = cells.pop();
+  for (const { id, answer } of cells) await fillCell(page, id, answer);
 
-  await page.locator(`#cell-${last.id}`).click();
+  await page.locator('#' + last.id).click();
   await page.locator('#hidden-input').fill('Z'); // half-typed, so the board is not filled
   await expect(page.locator('#congrats-dialog')).toBeHidden();
   await clickHelpRow(page, '#reveal-btn');
 
-  await expect.poll(() => events.length).toBe(1);
-  expect(events[0].reveals).toBe(1);
-  expect(events[0].checks).toBe(0);
+  await expect.poll(async () => (await completions()).length).toBe(1);
+  const [detail] = await completions();
+  expect(detail.reveals).toBe(1);
+  expect(detail.checks).toBe(0);
   await expect(page.locator('#puzzle-svg .cell.composing')).toHaveCount(0);
   await expect(page.locator('#congrats-dialog')).toBeVisible();
 });
 
-// Every Crushword cell composes on its own keystrokes, so Check clue and Reveal clue
-// meet a composing cell often. Check commits it first, as Check cell does; Reveal ends
-// the composition without committing, as Reveal cell does.
+// Check commits a composing cell first, as Check cell does; Reveal ends the composition
+// without committing, as Reveal cell does.
 test('Check clue is available with only a half-typed cell, and commits it first', async ({ page }) => {
   await page.goto('file://' + htmlPath);
   await ready(page);
-  const { id, letter } = cellLetterPairs(await boardLetters(page))[0];
+  const [{ id, answer }] = await openCells(page);
 
-  await page.locator(`#cell-${id}`).click();
+  await page.locator('#' + id).click();
   await expect(page.locator('#check-clue-btn')).toBeDisabled();
-  await page.locator('#hidden-input').fill(letter.toUpperCase()); // typed, not committed
-  await expect(page.locator(`#cell-${id}`)).toHaveClass(/composing/);
+  await page.locator('#hidden-input').fill(answer.toUpperCase()); // typed, not committed
+  await expect(page.locator('#' + id)).toHaveClass(/composing/);
   await expect(page.locator('#check-clue-btn')).toBeEnabled();
 
   await clickHelpRow(page, '#check-clue-btn');
-  await expect(page.locator(`#cell-${id}`)).not.toHaveClass(/composing/);
-  await expect(page.locator(`#cell-${id}`)).toHaveAttribute('data-mark');
+  await expect(page.locator('#' + id)).not.toHaveClass(/composing/);
+  await expect(page.locator('#' + id)).toHaveAttribute('data-mark');
 });
 
 test('Reveal clue on a clue holding a half-typed cell leaves none composing', async ({ page }) => {
   await page.goto('file://' + htmlPath);
   await ready(page);
-  const { id } = cellLetterPairs(await boardLetters(page))[0];
+  const [{ id }] = await openCells(page);
 
-  await page.locator(`#cell-${id}`).click();
+  await page.locator('#' + id).click();
   await page.locator('#hidden-input').fill('Z');
-  await expect(page.locator(`#cell-${id}`)).toHaveClass(/composing/);
+  await expect(page.locator('#' + id)).toHaveClass(/composing/);
 
   await clickHelpRow(page, '#reveal-clue-btn');
   await expect(page.locator('#puzzle-svg .cell.composing')).toHaveCount(0);
-  await expect(page.locator(`#cell-${id}`)).toHaveAttribute('data-mark');
+  await expect(page.locator('#' + id)).toHaveAttribute('data-mark');
 });
 
-// Typing over a plain committed cell edits it: Crushword's typing inserts at the cursor,
-// which sits after the cell's content, so it reads old + new and is composing again. A
-// cell Check cell marked or Reveal cell filled is locked instead: the letter is dropped.
+// ---- Locked cells ---------------------------------------------------------------------
+// docs/CROSS_TOOL_SPEC.md → "Locked cells". Crushword types at a cursor inside the cell
+// and advances only at maxCellLetters, so a locked cell needs rules of its own to keep
+// the cursor moving; what every engine does with one is in e2e/shared.spec.js.
+
+const activeId = page => page.locator('#puzzle-svg .cell.active-cell').getAttribute('id');
+
+// Typing over a plain committed cell edits it: the cursor sits after the cell's content,
+// so it reads old + new and is composing again. A cell Check cell marked or Reveal cell
+// filled is locked instead: the letter is dropped.
 test('typing edits a committed cell and leaves a checked or revealed one alone', async ({ page }) => {
   await page.goto('file://' + htmlPath);
   await ready(page);
-  const pairs = cellLetterPairs(await boardLetters(page));
-  const [plain, checked, revealed] = pairs;
+  const [plain, checked, revealed] = await openCells(page);
   const typeOver = async (id, before) => {
-    await page.locator(`#cell-${id}`).click(); // the cursor lands after the content
+    await page.locator('#' + id).click(); // the cursor lands after the content
     await page.locator('#hidden-input').fill('Q');
-    await expect(page.locator(`#letter-${id}`)).toHaveText(new RegExp(`^${before}Q$`, 'i'));
-    await expect(page.locator(`#cell-${id}`)).toHaveClass(/composing/);
-    await expect(page.locator(`#cell-${id}`)).not.toHaveAttribute('data-mark');
+    await expect(letterOf(page, id)).toHaveText(`${before}Q`.toUpperCase());
+    await expect(page.locator('#' + id)).toHaveClass(/composing/);
+    await expect(page.locator('#' + id)).not.toHaveAttribute('data-mark');
   };
   const typeOverLocked = async (id, before, mark) => {
-    await page.locator(`#cell-${id}`).click();
+    await page.locator('#' + id).click();
     await page.locator('#hidden-input').fill('Q');
-    await expect(page.locator(`#letter-${id}`)).toHaveText(new RegExp(`^${before}$`, 'i'));
-    await expect(page.locator(`#cell-${id}`)).not.toHaveClass(/composing/);
-    await expect(page.locator(`#cell-${id}`)).toHaveAttribute('data-mark', mark);
+    await expect(letterOf(page, id)).toHaveText(before.toUpperCase());
+    await expect(page.locator('#' + id)).not.toHaveClass(/composing/);
+    await expect(page.locator('#' + id)).toHaveAttribute('data-mark', mark);
   };
 
   // A plain committed cell, wrong.
-  await fillCrushwordCell(page, plain.id, 'Z');
+  await fillCell(page, plain.id, 'Z');
   await typeOver(plain.id, 'Z');
 
   // A cell Check cell has marked correct.
-  await fillCrushwordCell(page, checked.id, checked.letter);
-  await page.locator(`#cell-${checked.id}`).click();
+  await fillCell(page, checked.id, checked.answer);
+  await page.locator('#' + checked.id).click();
   await clickHelpRow(page, '#check-btn');
-  await expect(page.locator(`#cell-${checked.id}`)).toHaveAttribute('data-mark');
-  await typeOverLocked(checked.id, checked.letter, 'checked');
+  await expect(page.locator('#' + checked.id)).toHaveAttribute('data-mark');
+  await typeOverLocked(checked.id, checked.answer, 'checked');
 
   // A cell Reveal cell has filled.
-  await page.locator(`#cell-${revealed.id}`).click();
+  await page.locator('#' + revealed.id).click();
   await clickHelpRow(page, '#reveal-btn');
-  await expect(page.locator(`#cell-${revealed.id}`)).toHaveAttribute('data-mark');
-  await typeOverLocked(revealed.id, revealed.letter, 'revealed');
-});
-
-// ---- Locked cells (docs/CROSS_TOOL_SPEC.md → "Cell marks") ----------------------------
-// Crushword composes every cell as it is typed and advances only at maxCellLetters, so
-// a locked cell needs rules of its own to keep the cursor moving (makeCellStore's
-// isLocked).
-
-const activeId = page => page.locator('#puzzle-svg .cell.active-cell').getAttribute('id');
-const letterOfCell = (page, id) => page.locator('#' + id.replace('cell-', 'letter-'));
-
-test('a letter typed on a locked cell is dropped and the cursor moves to the next cell', async ({ page }) => {
-  await page.goto('file://' + htmlPath);
-  await ready(page);
-  const id = await activeId(page);
-  await clickHelpRow(page, '#reveal-btn');
-  const answer = await letterOfCell(page, id).textContent();
-  await page.keyboard.press(answer === 'Q' ? 'KeyZ' : 'KeyQ');
-  await expect(letterOfCell(page, id)).toHaveText(answer);
-  const next = await activeId(page);
-  expect(next).not.toBe(id);
-  await expect(letterOfCell(page, next)).toHaveText('');
+  await expect(page.locator('#' + revealed.id)).toHaveAttribute('data-mark');
+  await typeOverLocked(revealed.id, revealed.answer, 'revealed');
 });
 
 test('Backspace from the next cell\'s front steps onto a locked cell without deleting', async ({ page }) => {
@@ -1096,31 +883,30 @@ test('Backspace from the next cell\'s front steps onto a locked cell without del
   await ready(page);
   const id = await activeId(page);
   await clickHelpRow(page, '#reveal-btn');
-  const answer = await letterOfCell(page, id).textContent();
+  const answer = await letterOf(page, id).textContent();
   await page.keyboard.press('Enter'); // confirm and move to the next cell
   expect(await activeId(page)).not.toBe(id);
   await page.keyboard.press('Backspace');
   expect(await activeId(page)).toBe(id);
-  await expect(letterOfCell(page, id)).toHaveText(answer);
+  await expect(letterOf(page, id)).toHaveText(answer);
   await page.keyboard.press('Backspace'); // from inside the locked cell: steps on
   expect(await activeId(page)).not.toBe(id);
-  await expect(letterOfCell(page, id)).toHaveText(answer);
+  await expect(letterOf(page, id)).toHaveText(answer);
 });
 
 test('Space mid-cell on a locked rebus cell keeps all of it', async ({ page }) => {
   await page.goto('file://' + rebusPath);
   await ready(page);
-  const i = await page.evaluate(() => window.PUZZLE_DATA.letters.findIndex(l => l && l.length > 1));
-  const id = `cell-${i + 1}`;
+  const { id } = (await openCells(page)).find(c => c.answer.length > 1);
   await page.locator('#' + id).click();
   if (await activeId(page) !== id) await page.locator('#' + id).click();
   await clickHelpRow(page, '#reveal-btn');
-  const answer = await letterOfCell(page, id).textContent();
+  const answer = await letterOf(page, id).textContent();
   expect(answer.length).toBeGreaterThan(1);
   await page.keyboard.press('ArrowLeft'); // the cursor now sits inside the cell
   expect(await activeId(page)).toBe(id);
   await page.keyboard.press('Space');
-  await expect(letterOfCell(page, id)).toHaveText(answer);
+  await expect(letterOf(page, id)).toHaveText(answer);
   await expect(page.locator('#' + id)).toHaveAttribute('data-mark', 'revealed');
 });
 
@@ -1129,14 +915,12 @@ test('Space mid-cell on a locked rebus cell keeps all of it', async ({ page }) =
 test('Space that trims a cell into finishing the board paints the solve', async ({ page }) => {
   await page.goto('file://' + htmlPath);
   await ready(page);
-  const letters = await boardLetters(page);
-  const [first] = cellLetterPairs(letters);
-  const board = [...letters];
-  board[first.id - 1] = first.letter + 'z';
-  await solveCrushwordBoard(page, { letters: board });
+  const letters = await answers(page);
+  const i = letters.findIndex(l => l !== null);
+  await fillBoard(page, letters.with(i, letters[i] + 'z'));
   await expect(page.locator('#done-wrong')).toBeVisible();
 
-  await page.locator(`#cell-${first.id}`).click(); // the cursor lands after the content
+  await page.locator('#' + cellIdAt('crushword', i)).click(); // the cursor lands after the content
   await page.keyboard.press('ArrowLeft');
   await page.keyboard.press('Space');
   await expect(page.locator('#puzzle-svg')).toHaveClass(/\bsolved\b/);
@@ -1379,25 +1163,13 @@ test('returning to the fill layout with no input between re-aligns at the next s
 test.describe('framed', () => {
   let host;
   test.beforeAll(async () => {
-    fs.writeFileSync(path.join(tmpDir, 'host.html'), `<!doctype html><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<iframe id="puzzle" style="width:100%;height:600px;border:0;display:block"></iframe>
-<script>
-  var frame = document.getElementById('puzzle');
-  frame.src = new URLSearchParams(location.search).get('p');
-  window.__msgs = [];
-  addEventListener('message', function (e) {
-    if (!e.data || e.data.type !== 'varietypack:resize') return;
-    window.__msgs.push(e.data);
-    frame.style.height = e.data.fill ? '100svh' : e.data.height + 'px';
-  });
-</script>`);
+    writeFrameHost(tmpDir, 600);
     host = await startServer(tmpDir);
   });
   test.afterAll(async () => { await host.close(); });
 
   test('a framed desktop page asks to fill the screen only in the fill layout', async ({ page }) => {
-    const last = () => page.evaluate(() => window.__msgs[window.__msgs.length - 1]);
+    const last = () => page.evaluate(() => window.__resizes.at(-1));
     await page.setViewportSize({ width: 1280, height: 720 });
     await page.goto(`${host.url}host.html?p=puzzle.html`);
     await expect.poll(async () => (await last())?.fill).toBe(true);
@@ -1484,7 +1256,7 @@ test('clicking a panel row lands like clicking its clue', async ({ page }) => {
 
 test('a filled crossing looks filled', async ({ page }) => {
   await load(page, FILL);
-  const letters = await boardLetters(page);
+  const letters = await answers(page);
   // The first crossing's whole Down entry, from the grid: the column's run through the
   // cell the first crossing row stands for.
   const { num, ids } = await page.evaluate(() => {
@@ -1499,7 +1271,7 @@ test('a filled crossing looks filled', async ({ page }) => {
     for (; document.getElementById('cell-' + id); id += cols) out.push(id);
     return { num: rows[at].dataset.num, ids: out };
   });
-  for (const id of ids) await fillCrushwordCell(page, id, letters[id - 1]);
+  for (const n of ids) await fillCell(page, 'cell-' + n, letters[n - 1]);
   await page.locator('#across-clues .clue-item').first().click();
   await expect(page.locator(`#crossings .cx-row.filled[data-num="${num}"]`)).toHaveCount(1);
 });
@@ -1537,17 +1309,8 @@ test('a reload shows restored letters in the panel', async ({ page }) => {
 });
 
 test('a link in a panel clue opens it without jumping', async ({ page, context }) => {
-  const yamlPath = path.join(tmpDir, 'panel-link.yaml');
-  const linkPath = path.join(tmpDir, 'panel-link.html');
-  fs.writeFileSync(yamlPath, [
-    'kind: crushword', 'title: "Panel Link Test"', 'grid:', '  - "..."', '  - "..."', '  - "..."',
-    'across:', '  1:', '    clue: "a"', '    answer: "CAT"',
-    '  4:', '    clue: "See [reference](https://example.com) for background"', '    answer: "DOG"',
-    '  5:', '    clue: "c"', '    answer: "ANT"',
-    'down:', '  1:', '    clue: "d"', '    answer: "CDA"', '  2:', '    clue: "e"', '    answer: "AON"',
-    '  3:', '    clue: "f"', '    answer: "TGT"',
-  ].join('\n'));
-  buildPuzzleFile(yamlPath, linkPath);
+  await stubExampleCom(context);
+  const linkPath = buildTinyGrid('panel-link', p => { p.across[4].clue = 'See [reference](https://example.com) for background'; });
   await load(page, FILL, linkPath);
   await page.locator('#down-clues .clue-item').first().click();   // the panel then lists Across 1, 4, 5
   const before = await page.evaluate(() => document.querySelector('.cell.active-cell').id);

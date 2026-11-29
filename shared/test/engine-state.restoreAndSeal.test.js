@@ -4,11 +4,9 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { restoreAndSeal } = require('../engine-state.mjs');
 
-// restoreAndSeal consolidates each engine's restore-time epilogue: restore saved
-// state, seal the completion latch if the restored board is solved, then repaint
-// the solved-board UI — in that exact order, before the first focusCell(). This
-// pins the order with a real assertion rather than trusting the prose comment
-// above the function.
+// restoreAndSeal is each engine's restore-time epilogue: restore saved state, seal the
+// completion latch if the restored board is solved, then repaint the solved-board UI, in
+// that order, before the first focusCell().
 test('restoreAndSeal runs restore -> seal -> repaint in that order and returns the composing cell', () => {
   const calls = [];
   const out = restoreAndSeal({

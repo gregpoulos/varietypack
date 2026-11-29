@@ -30,7 +30,7 @@ test("parseRoute: '' and '#' are home; '#/d/x/nope' and '#/zzz' are null", () =>
   assert.equal(parseRoute('#/zzz'), null);
 });
 
-test('historyStep', () => {
+test('historyStep: a new screen or phase pushes, a mode switch replaces, the same route does nothing', () => {
   assert.equal(historyStep(null, home), 'replace');
   assert.equal(historyStep(doc('board'), doc('clues')), 'push');
   assert.equal(historyStep(doc('board'), doc('board', true)), 'replace');

@@ -2,7 +2,7 @@
 
 const { test } = require('node:test');
 const assert   = require('node:assert/strict');
-const { headerFromYaml, headerToYaml, setHeaderField } = require('../src/model/header');
+const { headerFromYaml, headerToYaml, setHeaderField, HEADER_LIMITS, TITLE_MAX_PX, TITLE_MIN_PX, titleSizePx } = require('../src/model/header');
 
 test('headerFromYaml: reads the common fields and keeps unknown top-level keys in order', () => {
   const h = headerFromYaml({ kind: 'spiral', title: 'T', author: 'A', zeta: 1, inward: [], alpha: 2 }, ['inward', 'outward']);
@@ -40,3 +40,18 @@ test('themeTokens round-trips, is not an "extra" key, and an empty map removes i
   assert.ok(!('themeTokens' in setHeaderField(h, 'themeTokens', {})));
 });
 
+test('every header field has a limit', () => {
+  for (const f of ['title', 'author', 'date']) assert.ok(HEADER_LIMITS[f] > 0, f);
+});
+
+test('titleSizePx: a short title keeps the full size', () => {
+  assert.equal(titleSizePx(0), TITLE_MAX_PX);
+  assert.equal(titleSizePx(20), TITLE_MAX_PX);
+});
+
+test('titleSizePx: a longer title shrinks steadily, never below the floor', () => {
+  assert.ok(titleSizePx(40) < TITLE_MAX_PX && titleSizePx(40) > TITLE_MIN_PX);
+  assert.ok(titleSizePx(30) > titleSizePx(40));
+  assert.equal(titleSizePx(HEADER_LIMITS.title), TITLE_MIN_PX);
+  assert.equal(titleSizePx(500), TITLE_MIN_PX);
+});

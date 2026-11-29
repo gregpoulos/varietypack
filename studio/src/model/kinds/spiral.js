@@ -1,10 +1,12 @@
 'use strict';
 // The Spiral kind module: the reference implementation of the kind-module contract.
 // Every kind module exports `kind`, `sizeFields`, `isModel` (enough shape that the editor
-// can open a model, a draft say, without crashing), `newModel`, `fromYaml`, `toYaml`,
-// `completeness`, `commands` (including kindCommon's commonCommands) and `mapEntries` (a
-// copy with every entry replaced by fn(entry), for placeholderClues.js); anything else it
-// exports serves its own editor. Pure and CommonJS.
+// can open a model, a draft say, without crashing), `newModel`, `fromYaml` (which throws
+// a StructureError for a file it can't represent), `toYaml`, `completeness`, `commands`
+// (including kindCommon's commonCommands; a command that changes nothing returns the
+// model itself) and `mapEntries` (a copy with every entry replaced by fn(entry), for
+// placeholderClues.js); anything else it exports serves its own editor. Pure and
+// CommonJS. studio/test/model-kinds.test.js checks the contract over every kind.
 //
 // Model:
 //   { kind: 'spiral', header, cells: string[],          // inward order: index 0 is cell 1 (outermost)

@@ -1,5 +1,8 @@
 'use strict';
 
+// The Crushword kind module's own rules. What every kind does the same way is in
+// model-kinds.test.js, and the editor's keyboard rules in
+// model-crushword-editing.test.js.
 const { test } = require('node:test');
 const assert   = require('node:assert/strict');
 const cw       = require('../src/model/kinds/crushword');
@@ -16,11 +19,13 @@ const puzzle = () => ({
 });
 const imp = (p = puzzle()) => cw.fromYaml(p);
 const run = commandRunner(cw);
-// Blank model for a grid given as strings.
-// (Its clues don't match the blocks; the grid checks read only blocks and cells.)
+// A blank model for a grid given as strings. Its clues don't match the blocks; the grid
+// checks read only blocks and cells.
 function fromGrid(grid) {
   return { ...cw.newModel({ rows: grid.length, cols: grid[0].length }), blocks: grid.flatMap(row => [...row].map(ch => ch === '#')) };
 }
+
+// ── new, import, export ─────────────────────────────────────────────────────
 
 test('newModel: all cells open and empty, with a clue per derived slot', () => {
   const m = cw.newModel({ rows: 9, cols: 17 });
@@ -28,7 +33,6 @@ test('newModel: all cells open and empty, with a clue per derived slot', () => {
   assert.ok(m.cells.every(c => c === ''));
   assert.deepEqual(Object.keys(m.clues).sort(), cw.slots(m).map(s => s.key).sort());
   assert.equal(m.maxCellLetters, null);
-  assert.equal(cw.isModel(m), true);
 });
 
 test('fromYaml: the 3×3 puzzle gives its cells and clue keys', () => {
@@ -37,12 +41,6 @@ test('fromYaml: the 3×3 puzzle gives its cells and clue keys', () => {
   assert.deepEqual(model.cells, ['c', 'a', 't', 'd', 'o', 'g', 'a', 'n', 't']);
   assert.deepEqual(Object.keys(model.clues).sort(), ['A 0,0', 'A 1,0', 'A 2,0', 'D 0,0', 'D 0,1', 'D 0,2']);
   assert.equal(model.clues['A 1,0'].clue, 'a4');
-  assert.equal(cw.isModel(model), true);
-});
-
-test('isModel: a cell may hold digits', () => {
-  const { model } = imp();
-  assert.equal(cw.isModel({ ...model, cells: ['c', '4', 't', 'd', 'o', 'g', 'a', 'n', 't'] }), true);
 });
 
 test('fromYaml: an across/down conflict keeps across and warns', () => {
@@ -55,18 +53,18 @@ test('fromYaml: an across/down conflict keeps across and warns', () => {
 
 test('fromYaml: a numbering mismatch throws a StructureError naming it', () => {
   const p = puzzle();
-  p.across[9] = p.across[5]; delete p.across[5];
+  p.across[9] = p.across[5];
+  delete p.across[5];
   assert.throws(() => imp(p), e => e instanceof StructureError && /across/.test(e.message) && /5|9/.test(e.message));
 });
 
-test('fromYaml: a wrong cell count, a bad grid and a muddled entry throw', () => {
-  const short = puzzle(); short.across[1].answer = 'CA';
+test('fromYaml: a wrong cell count, a bad grid and a bad maxCellLetters throw', () => {
+  const short = puzzle();
+  short.across[1].answer = 'CA';
   assert.throws(() => imp(short), StructureError);
   assert.throws(() => imp({ ...puzzle(), grid: ['..', '...'] }), StructureError);
   assert.throws(() => imp({ ...puzzle(), grid: ['..x', '...', '...'] }), StructureError);
   assert.throws(() => imp({ ...puzzle(), grid: ['###'] }), StructureError);
-  const muddled = puzzle(); muddled.across[1] = { clue: 'a1', length: 3 };
-  assert.throws(() => imp(muddled), StructureError);
   assert.throws(() => imp({ ...puzzle(), maxCellLetters: 'x' }), StructureError);
 });
 
@@ -81,14 +79,15 @@ test('fromYaml: circles are the union over entries, and a completion warns', () 
 
 test('toYaml: numbers ascend, circles are written on both crossing entries, maxCellLetters only when set', () => {
   const { model } = imp();
-  const withCircle = cw.commands.toggleCircle(model, 1, 1);
-  const y = cw.toYaml(withCircle);
+  const y = cw.toYaml(cw.commands.toggleCircle(model, 1, 1));
   assert.deepEqual(Object.keys(y.across), ['1', '4', '5']);
   assert.deepEqual(y.across[4].styles, { circle: [1] });
   assert.deepEqual(y.down[2].styles, { circle: [1] });
   assert.ok(!('maxCellLetters' in y));
   assert.equal(cw.toYaml(cw.commands.setMaxCellLetters(model, 2)).maxCellLetters, 2);
 });
+
+// ── commands ────────────────────────────────────────────────────────────────
 
 test('toggleBlock: clues of slots whose start survives are kept; a removed slot\'s clue is orphaned with its old number', () => {
   let m = cw.newModel({ rows: 5, cols: 5 });
@@ -102,44 +101,75 @@ test('toggleBlock: clues of slots whose start survives are kept; a removed slot\
   assert.equal(n.clues['A 1,0'].clue, 'across two');
   assert.ok(!('A 0,0' in n.clues));
   assert.deepEqual(n.orphans.map(o => [o.clue, o.from]).sort(), [['across one', 'Across 1'], ['down one', 'Down 1']]);
-  assert.ok(n.clues['A 0,1'] && n.clues['D 1,0']);            // new slots get empty entries
-  assert.equal(n.clues['A 0,1'].clue, '');
+  assert.equal(n.clues['A 0,1'].clue, '');                    // new slots get empty entries
+  assert.equal(n.clues['D 1,0'].clue, '');
 });
 
-test('toggleBlock: blocking clears the cell\'s letters and circle', () => {
+test('toggleBlock: blocking clears the cell\'s letters and circle, and toggling again reopens it', () => {
   let m = cw.newModel({ rows: 5, cols: 5 });
-  m = cw.commands.setCell(m, 0, 0, 'ab');
-  m = cw.commands.toggleCircle(m, 0, 0);
-  const n = run(m, 'toggleBlock', 0, 0);
-  assert.equal(n.cells[0], '');
-  assert.deepEqual(n.circles, []);
-});
-
-test('toggleBlock: blocking the last open cell returns the model unchanged', () => {
-  const { model } = imp({ ...puzzle(), grid: ['..'], across: { 1: { clue: 'a', answer: 'AB' } }, down: {} });
-  let m = run(model, 'toggleBlock', 0, 0);           // one open cell left
-  assert.equal(m.blocks[0], true);
-  const again = run(m, 'toggleBlock', 0, 1);
-  assert.deepEqual(again, m);
-});
-
-test('toggleBlock: toggling an open cell back reopens it', () => {
-  const m = cw.newModel({ rows: 5, cols: 5 });
+  m = cw.commands.setCell(m, 2, 2, 'ab');
+  m = cw.commands.toggleCircle(m, 2, 2);
   const blocked = run(m, 'toggleBlock', 2, 2);
   assert.equal(blocked.blocks[12], true);
+  assert.equal(blocked.cells[12], '');
+  assert.deepEqual(blocked.circles, []);
   assert.equal(run(blocked, 'toggleBlock', 2, 2).blocks[12], false);
+});
+
+test('toggleBlock: blocking the last open cell returns the model itself', () => {
+  const { model } = imp({ ...puzzle(), grid: ['..'], across: { 1: { clue: 'a', answer: 'AB' } }, down: {} });
+  const m = run(model, 'toggleBlock', 0, 0);           // one open cell left
+  assert.equal(m.blocks[0], true);
+  assert.equal(run(m, 'toggleBlock', 0, 1), m);
 });
 
 test('setCell ignores blocks and does not truncate, and the crossing slot reads what is written', () => {
   const { model } = imp();
   assert.equal(run(model, 'setCell', 0, 0, 'ABCD').cells[0], 'abcd');
   const blocked = run(cw.newModel({ rows: 5, cols: 5 }), 'toggleBlock', 0, 0);
-  assert.equal(cw.commands.setCell(blocked, 0, 0, 'a').cells[0], '');
+  assert.equal(run(blocked, 'setCell', 0, 0, 'a'), blocked);
   const n = ['x', 'y', 'z'].reduce((m, v, c) => run(m, 'setCell', 0, c, v), model);
   assert.deepEqual(n.cells.slice(0, 3), ['x', 'y', 'z']);
   const down = cw.slots(n).find(s => s.key === 'D 0,0');
-  assert.deepEqual(down.cells.map(k => { const [r, c] = k.split(',').map(Number); return n.cells[r * 3 + c]; }), ['x', 'd', 'a']);
+  assert.deepEqual(down.cells.map(k => { const [r, c] = cw.parseCell(k); return n.cells[cw.cellIndex(n, r, c)]; }), ['x', 'd', 'a']);
 });
+
+test('toggleCircle circles an open cell or uncircles it, keeping circles in cell order', () => {
+  const { model } = imp();
+  assert.deepEqual(run(run(model, 'toggleCircle', 1, 1), 'toggleCircle', 1, 1).circles, []);
+  assert.deepEqual(run(run(model, 'toggleCircle', 2, 0), 'toggleCircle', 0, 2).circles, ['0,2', '2,0']);
+});
+
+test('setMaxCellLetters sets or clears the limit, and refuses one out of range', () => {
+  const { model } = imp();
+  const four = run(model, 'setMaxCellLetters', 4);
+  assert.equal(four.maxCellLetters, 4);
+  assert.equal(run(four, 'setMaxCellLetters', null).maxCellLetters, null);
+  assert.equal(run(model, 'setMaxCellLetters', 0), model);
+  assert.equal(run(model, 'setMaxCellLetters', cw.MAX_CELL_LETTERS_LIMIT + 1), model);
+});
+
+test('resize keeps clues whose slot start survives and orphans the rest', () => {
+  let m = cw.newModel({ rows: 5, cols: 5 });
+  for (const s of cw.slots(m)) m = cw.commands.setClue(m, s.key, `clue ${s.key}`);
+  const n = run(m, 'resize', 3, 5);                       // drops the bottom two rows
+  assert.equal(n.rows, 3);
+  assert.equal(n.cells.length, 15);
+  assert.equal(n.clues['A 0,0'].clue, 'clue A 0,0');
+  assert.ok(!('A 4,0' in n.clues));
+  assert.ok(n.orphans.length > m.orphans.length);
+  const grown = run(m, 'resize', 7, 5);
+  assert.equal(grown.orphans.length, m.orphans.length);
+  assert.equal(grown.cells.length, 35);
+  assert.equal(grown.blocks.filter(Boolean).length, 0);
+});
+
+test('resize ignores a size outside 3–25 or the size it already is', () => {
+  const m = cw.newModel({ rows: 5, cols: 5 });
+  for (const [r, c] of [[5, 5], [2, 5], [5, 26], [5.5, 5], [5, 'x']]) assert.equal(run(m, 'resize', r, c), m, `${r}×${c}`);
+});
+
+// ── grid checks and completeness ────────────────────────────────────────────
 
 test('gridChecks: the plus-shaped grid gives its five uncrossed cells', () => {
   const m = fromGrid(['.#.', '...', '.#.']);
@@ -148,8 +178,7 @@ test('gridChecks: the plus-shaped grid gives its five uncrossed cells', () => {
 });
 
 test('gridChecks: noEntry, missing, symmetric and connected', () => {
-  const m = fromGrid(['.#.', '###', '.#.']);
-  const c = cw.gridChecks(m);
+  const c = cw.gridChecks(fromGrid(['.#.', '###', '.#.']));
   assert.deepEqual(c.noEntry, ['0,0', '0,2', '2,0', '2,2']);
   assert.deepEqual(c.missing, ['A', 'D']);
   assert.equal(c.symmetric, true);
@@ -171,53 +200,10 @@ test('gridChecks: short counts letters, and only for filled slots', () => {
   assert.deepEqual(cw.gridChecks({ ...base, cells: ['a', ''] }).short, []);              // unfilled: not short yet
 });
 
-test('resize keeps clues whose slot start survives and orphans the rest', () => {
-  let m = cw.newModel({ rows: 5, cols: 5 });
-  for (const s of cw.slots(m)) m = cw.commands.setClue(m, s.key, `clue ${s.key}`);
-  const n = run(m, 'resize', 3, 5);                       // drops the bottom two rows
-  assert.equal(n.rows, 3);
-  assert.equal(n.cells.length, 15);
-  assert.equal(n.clues['A 0,0'].clue, 'clue A 0,0');
-  assert.ok(!('A 4,0' in n.clues));
-  assert.ok(n.orphans.length > m.orphans.length);
-  const grown = run(m, 'resize', 7, 5);
-  assert.equal(grown.orphans.length, m.orphans.length);
-  assert.equal(grown.cells.length, 35);
-  assert.equal(grown.blocks.filter(Boolean).length, 0);
-});
-
-test('resize ignores a size outside 3–25 or the size it already is', () => {
-  const m = cw.newModel({ rows: 5, cols: 5 });
-  for (const [r, c] of [[5, 5], [2, 5], [5, 26], [5.5, 5], [5, 'x']]) assert.deepEqual(run(m, 'resize', r, c), m);
-});
-
-test('setClue, setDisplayText, toggleCircle, setMaxCellLetters, setHeader, orphans', () => {
-  const { model } = imp();
-  assert.equal(run(model, 'setClue', 'A 0,0', 'new').clues['A 0,0'].clue, 'new');
-  assert.deepEqual(run(model, 'setClue', 'A 9,9', 'new'), model);
-  assert.equal(run(model, 'setDisplayText', 'A 0,0', 'C A T').clues['A 0,0'].displayText, 'C A T');
-  assert.deepEqual(run(model, 'toggleCircle', 1, 1).circles, ['1,1']);
-  assert.deepEqual(run(run(model, 'toggleCircle', 1, 1), 'toggleCircle', 1, 1).circles, []);
-  const two = run(run(model, 'toggleCircle', 2, 0), 'toggleCircle', 0, 2);
-  assert.deepEqual(two.circles, ['0,2', '2,0']);
-  assert.equal(run(model, 'setMaxCellLetters', 4).maxCellLetters, 4);
-  assert.equal(run(run(model, 'setMaxCellLetters', 4), 'setMaxCellLetters', null).maxCellLetters, null);
-  assert.deepEqual(run(model, 'setMaxCellLetters', 0), model);
-  assert.equal(run(model, 'setHeader', 'title', 'X').header.title, 'X');
-  // an orphan attaches to a slot, swapping any clue already there
-  const orphaned = { ...model, orphans: [{ id: 'e99', clue: 'lost', from: 'Across 5' }], nextId: 100 };
-  const attached = run(orphaned, 'attachOrphan', 'e99', 'A 0,0');
-  assert.equal(attached.clues['A 0,0'].clue, 'lost');
-  assert.deepEqual(attached.orphans.map(o => [o.clue, o.from]), [['a1', 'Across 1']]);
-  assert.deepEqual(run(orphaned, 'attachOrphan', 'e99', 'A 9,9'), orphaned);
-  assert.deepEqual(run(orphaned, 'discardOrphan', 'e99').orphans, []);
-});
-
 test('completeness: title, empty cells, no-entry cells, missing clues, overfull cells, orphans', () => {
-  const blank = cw.newModel({ rows: 3, cols: 3 });
-  const msgs = cw.completeness(blank).map(o => o.message);
+  const msgs = cw.completeness(cw.newModel({ rows: 3, cols: 3 })).map(o => o.message);
   assert.ok(msgs.includes('Give the puzzle a title.'));
-  assert.ok(msgs.some(m => /^Empty cells: \(1, 1\), .*and 0|^Empty cells: \(1, 1\)/.test(m)));
+  assert.ok(msgs.some(m => /^Empty cells: \(1, 1\)/.test(m)));
   assert.ok(msgs.includes('Across 1 has no clue.'));
   assert.ok(msgs.includes('Down 2 has no clue.'));
   const { model } = imp();
@@ -229,20 +215,13 @@ test('completeness: title, empty cells, no-entry cells, missing clues, overfull 
   assert.ok(cw.completeness({ ...model, orphans: [{ id: 'e9', clue: 'zz', from: 'Across 2' }] }).some(o => /Unattached clue "zz"/.test(o.message)));
 });
 
-test('every command leaves its input unmutated (frozen models)', () => {
-  const { model } = imp();
-  for (const [name, args] of [['setCell', [0, 0, 'x']], ['toggleBlock', [0, 0]], ['resize', [4, 4]], ['setClue', ['A 0,0', 'z']],
-    ['toggleCircle', [0, 0]], ['setMaxCellLetters', [2]], ['setHeader', ['author', 'A']]]) {
-    assert.doesNotThrow(() => run(model, name, ...args), name);
-  }
-});
-
-test('isModel rejects a malformed model', () => {
+test('isModel looks inside: cells may hold digits, and everything must fit the grid', () => {
   const { model } = imp();
   assert.equal(cw.isModel(model), true);
-  assert.equal(cw.isModel({ ...model, cells: model.cells.slice(1) }), false);
-  assert.equal(cw.isModel({ ...model, circles: ['9,9'] }), false);
-  assert.equal(cw.isModel({ ...model, clues: {} }), false);
-  assert.equal(cw.isModel({ ...model, maxCellLetters: 0 }), false);
-  assert.equal(cw.isModel(null), false);
+  assert.equal(cw.isModel({ ...model, cells: ['c', '4', 't', 'd', 'o', 'g', 'a', 'n', 't'] }), true);
+  const bad = (patch) => assert.equal(cw.isModel({ ...model, ...patch }), false, JSON.stringify(patch).slice(0, 60));
+  bad({ cells: model.cells.slice(1) });
+  bad({ circles: ['9,9'] });
+  bad({ clues: {} });
+  bad({ maxCellLetters: 0 });
 });

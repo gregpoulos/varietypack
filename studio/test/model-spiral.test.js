@@ -1,22 +1,28 @@
 'use strict';
 
+// The Spiral kind module's own rules. What every kind does the same way is in
+// model-kinds.test.js.
 const { test } = require('node:test');
 const assert   = require('node:assert/strict');
 const spiral   = require('../src/model/kinds/spiral');
-const { StructureError } = require('../src/model/errors');
-const { commandRunner } = require('./helpers');
+const { commandRunner, spiralPuzzle: puzzle, structureError } = require('./helpers');
 const { cutIndices, gapToCutIndex, entryLabel } = spiral;
 
-// 9 cells: inward ROTI | DEREK, outward (center first) KERE | DITOR.
-const puzzle = () => ({
-  kind: 'spiral', title: 'T', author: 'A',
-  inward:  [{ clue: 'i1', answer: 'ROTI' }, { clue: 'i2', answer: 'DEREK' }],
-  outward: [{ clue: 'o1', answer: 'KERE' }, { clue: 'o2', answer: 'DITOR' }],
-});
+// The puzzle (helpers.js) has 9 cells: inward ROTI | DEREK, outward (center first)
+// KERE | DITOR.
 const imp = (p = puzzle()) => spiral.fromYaml(p);
 const run = commandRunner(spiral);
 
-// ── import ──────────────────────────────────────────────────────────────────
+// ── new, import, export ─────────────────────────────────────────────────────
+
+test('newModel: blank cells, one entry per cut', () => {
+  const m = spiral.newModel({ cells: 40 });
+  assert.equal(m.cells.length, 40);
+  assert.ok(m.cells.every(c => c === ''));
+  assert.deepEqual(m.cuts.inward.starts, [0]);
+  assert.deepEqual(m.cuts.outward.starts, [0]);
+  assert.equal(m.nextId, 3);
+});
 
 test('fromYaml: a 2+2 puzzle gives the cells and starts', () => {
   const { model, warnings } = imp();
@@ -49,8 +55,7 @@ test('fromYaml: a reversal conflict keeps the inward letter and warns with both 
   p.outward[1].answer = 'DXTOR';   // reading position 5 ('x') pairs with cell index 3 ('i')
   const { model, warnings } = imp(p);
   assert.equal(model.cells[3], 'i');
-  assert.equal(warnings.length, 1);
-  assert.equal(warnings[0], 'Cell 4: kept "I" from inward 1, discarded "X" from outward 2');
+  assert.deepEqual(warnings, ['Cell 4: kept "I" from inward 1, discarded "X" from outward 2']);
 });
 
 test('fromYaml: a single-sided circle is completed, with a warning naming the entry', () => {
@@ -70,25 +75,12 @@ test('fromYaml: a circle listed on both entries imports without a warning', () =
   assert.deepEqual(warnings, []);
 });
 
-test('fromYaml: totals that differ throw a StructureError', () => {
+test('fromYaml: totals that differ, or no cells at all, throw a StructureError', () => {
   const p = puzzle();
   p.outward[1].answer = 'DITO';
-  assert.throws(() => imp(p), (e) => e instanceof StructureError && /different numbers of cells \(9 vs 8\)/.test(e.message));
+  assert.throws(() => imp(p), structureError(/different numbers of cells \(9 vs 8\)/));
+  assert.throws(() => imp({ kind: 'spiral', title: 'T', inward: [], outward: [] }), structureError(/no cells/));
 });
-
-test('fromYaml: a muddled entry throws', () => {
-  const p = puzzle();
-  delete p.inward[0].answer; p.inward[0].length = 4;
-  assert.throws(() => imp(p), (e) => e instanceof StructureError && /without answers/.test(e.message));
-});
-
-test('fromYaml: bad bracket grammar throws with the grammar message', () => {
-  const p = puzzle();
-  p.inward[0].answer = 'RO[TI';
-  assert.throws(() => imp(p), (e) => e instanceof StructureError && /unclosed "\["/.test(e.message));
-});
-
-// ── export ──────────────────────────────────────────────────────────────────
 
 test('toYaml: keeps the key order and doubles circles onto both cuts', () => {
   const p = puzzle();
@@ -106,14 +98,7 @@ test('toYaml: an outward entry reads from the highest cell down', () => {
   assert.deepEqual(out.outward.map(e => e.answer), ['KERE', 'DITOR']);
 });
 
-test('toYaml: a reversal conflict exports the inward letters', () => {
-  const p = puzzle();
-  p.outward[1].answer = 'DXTOR';
-  const out = spiral.toYaml(imp(p).model);
-  assert.equal(out.outward[1].answer, 'DITOR');
-});
-
-// ── helpers ─────────────────────────────────────────────────────────────────
+// ── coordinates ─────────────────────────────────────────────────────────────
 
 test('cutIndices: inward ascends, outward descends from T-1-s to T-e', () => {
   const { model } = imp();
@@ -122,7 +107,7 @@ test('cutIndices: inward ascends, outward descends from T-1-s to T-e', () => {
   assert.deepEqual(cutIndices(model, 'outward', 1), [4, 3, 2, 1, 0]);
 });
 
-test('gapToCutIndex and entryLabel', () => {
+test('gapToCutIndex: a gap in each cut\'s own coordinates; entryLabel counts from 1', () => {
   const { model } = imp();
   assert.equal(gapToCutIndex(model, 'inward', 4), 4);
   assert.equal(gapToCutIndex(model, 'outward', 4), 5);
@@ -130,12 +115,6 @@ test('gapToCutIndex and entryLabel', () => {
 });
 
 // ── commands ────────────────────────────────────────────────────────────────
-
-test('setCell edits a cell', () => {
-  const { model } = imp();
-  assert.equal(run(model, 'setCell', 0, 'x').cells[0], 'x');
-  assert.equal(run(model, 'setCell', 0, '').cells[0], '');
-});
 
 test('insertCell shifts later breaks in both cuts, in each cut\'s own coordinates', () => {
   const { model } = imp();   // inward starts [0,4]; outward starts [0,4] (reading coordinates)
@@ -150,10 +129,24 @@ test('insertCell shifts later breaks in both cuts, in each cut\'s own coordinate
   assert.deepEqual(late.cuts.outward.starts, [0, 5]);
 });
 
-test('circles shift with an inserted cell, and a circle on a deleted cell is dropped', () => {
-  const { model } = imp();
-  const circled = run(model, 'toggleCircle', 6);
-  assert.deepEqual(run(circled, 'insertCell', 0).circles, [7]);
+// A diff of the letters couldn't tell which of two equal neighbors was inserted or
+// removed, so the commands take the index.
+test('insertCell and deleteCell act at the given index, not where a diff of the letters would put it', () => {
+  let same = imp().model;                                              // 9 equal cells, a break at 4, a circle at 5
+  for (let i = 0; i < 9; i++) same = run(same, 'setCell', i, 'x');
+  same = run(same, 'toggleCircle', 5);
+  const inserted = run(same, 'insertCell', 2);
+  assert.equal(inserted.cells[2], '');
+  assert.deepEqual(inserted.cuts.inward.starts, [0, 5]);      // the break shifts with the cells after the insert
+  assert.deepEqual(inserted.circles, [6]);
+  const deleted = run(same, 'deleteCell', 2);
+  assert.equal(deleted.cells.length, 8);
+  assert.deepEqual(deleted.cuts.inward.starts, [0, 3]);
+  assert.deepEqual(deleted.circles, [4]);
+});
+
+test('a circle on a deleted cell is dropped', () => {
+  const circled = run(imp().model, 'toggleCircle', 6);
   assert.deepEqual(run(circled, 'deleteCell', 6).circles, []);
 });
 
@@ -175,11 +168,10 @@ test('deleting cells that swallow a break merges the entries and orphans the clu
   assert.deepEqual(moved.orphans, []);
 });
 
-test('insertCell and deleteCell use the given index', () => {
+test('deleteCell never deletes the last cell', () => {
   const { model } = imp();
-  assert.equal(run(model, 'insertCell', 3).cells.length, 10);
-  assert.equal(run(model, 'insertCell', 3).cells[3], '');
-  assert.equal(run(model, 'deleteCell', 0).cells.join(''), 'otiderek');
+  const one = { ...model, cells: ['a'], cuts: { inward: { starts: [0], entries: [model.cuts.inward.entries[0]] }, outward: { starts: [0], entries: [model.cuts.outward.entries[0]] } }, circles: [] };
+  assert.equal(run(one, 'deleteCell', 0), one);
 });
 
 test('toggleBreak: add then remove round-trips', () => {
@@ -194,66 +186,21 @@ test('toggleBreak: add then remove round-trips', () => {
 });
 
 test('toggleBreak: removing a break orphans a non-empty clue, labeled with the entry', () => {
-  const { model } = imp();
-  const out = run(model, 'toggleBreak', 'outward', 4);
+  const out = run(imp().model, 'toggleBreak', 'outward', 4);
   assert.deepEqual(out.cuts.outward.starts, [0]);
-  assert.equal(out.orphans.length, 1);
-  assert.equal(out.orphans[0].clue, 'o2');
-  assert.equal(out.orphans[0].from, 'outward 2');
+  assert.deepEqual(out.orphans.map(o => [o.clue, o.from]), [['o2', 'outward 2']]);
 });
 
-test('toggleBreak: index 0 and out-of-range indexes do nothing', () => {
+test('toggleBreak: index 0 and out-of-range indexes return the model itself', () => {
   const { model } = imp();
-  assert.equal(run(model, 'toggleBreak', 'inward', 0).cuts.inward.starts.length, 2);
-  assert.equal(run(model, 'toggleBreak', 'inward', 9).cuts.inward.starts.length, 2);
-});
-
-test('setClue, setDisplayText, toggleCircle and setHeader', () => {
-  const { model } = imp();
-  assert.equal(run(model, 'setClue', 'outward', 1, 'new').cuts.outward.entries[1].clue, 'new');
-  const shown = run(model, 'setDisplayText', 'inward', 0, 'RO-TI');
-  assert.equal(shown.cuts.inward.entries[0].displayText, 'RO-TI');
-  assert.ok(!('displayText' in run(shown, 'setDisplayText', 'inward', 0, '').cuts.inward.entries[0]));
-  assert.deepEqual(run(model, 'toggleCircle', 3).circles, [3]);
-  assert.deepEqual(run(run(model, 'toggleCircle', 3), 'toggleCircle', 3).circles, []);
-  assert.equal(run(model, 'setHeader', 'author', '').header.author, undefined);
-});
-
-// Identity, not equality: history.commit records a step for any result that isn't the
-// very same model, so a stale index or cut name must hand the model back untouched.
-test('setClue and setDisplayText return the model itself for an entry that does not exist', () => {
-  const { model } = imp();
-  const missing = [['inward', -1], ['inward', model.cuts.inward.entries.length], ['inward', 99], ['sideways', 0]];
-  for (const [cutName, j] of missing) {
-    assert.equal(spiral.commands.setClue(model, cutName, j, 'x'), model);
-    assert.equal(spiral.commands.setDisplayText(model, cutName, j, 'X'), model);
-  }
-});
-
-test('attachOrphan swaps: the target\'s clue becomes the orphan, the orphan\'s clue moves in', () => {
-  const { model } = imp();
-  const orphaned = run(model, 'toggleBreak', 'outward', 4);          // orphan 'o2'
-  const attached = run(orphaned, 'attachOrphan', orphaned.orphans[0].id, 'inward', 0);
-  assert.equal(attached.cuts.inward.entries[0].clue, 'o2');
-  assert.equal(attached.orphans.length, 1);
-  assert.equal(attached.orphans[0].clue, 'i1');
-  assert.equal(attached.orphans[0].from, 'inward 1');
-});
-
-test('attachOrphan onto an empty-clue entry leaves no orphan; discardOrphan removes one', () => {
-  const { model } = imp();
-  const blank = run(model, 'setClue', 'inward', 1, '');
-  const orphaned = run(blank, 'toggleBreak', 'outward', 4);
-  const attached = run(orphaned, 'attachOrphan', orphaned.orphans[0].id, 'inward', 1);
-  assert.deepEqual(attached.orphans, []);
-  assert.deepEqual(run(orphaned, 'discardOrphan', orphaned.orphans[0].id).orphans, []);
+  assert.equal(run(model, 'toggleBreak', 'inward', 0), model);
+  assert.equal(run(model, 'toggleBreak', 'inward', 9), model);
 });
 
 // ── completeness ────────────────────────────────────────────────────────────
 
 test('completeness of a new puzzle lists the title, the empty cells and both clues', () => {
-  const model = spiral.newModel({ cells: 40 });
-  const d = spiral.completeness(model);
+  const d = spiral.completeness(spiral.newModel({ cells: 40 }));
   assert.ok(d.every(x => x.level === 'error'));
   assert.deepEqual(d.map(x => x.message), [
     'Give the puzzle a title.',
@@ -266,10 +213,8 @@ test('completeness of a new puzzle lists the title, the empty cells and both clu
 
 test('completeness: empty-cell runs compress, and orphans are listed last', () => {
   const { model } = imp();
-  let m = run(model, 'setCell', 2, '');
-  m = run(m, 'setCell', 3, '');
-  m = run(m, 'setCell', 4, '');
-  m = run(m, 'setCell', 8, '');
+  let m = model;
+  for (const i of [2, 3, 4, 8]) m = run(m, 'setCell', i, '');
   assert.equal(spiral.completeness(m)[0].message, 'Cells 3–5, 9 are empty.');
   const orphaned = run(model, 'toggleBreak', 'outward', 4);
   const last = spiral.completeness(orphaned).pop();
@@ -284,26 +229,24 @@ test('completeness: a complete puzzle has no diagnostics, and one empty cell is 
 });
 
 test('completeness: an outward entry\'s range reads min–max over its cell numbers', () => {
-  const { model } = imp();
-  const d = spiral.completeness(run(model, 'setClue', 'outward', 0, ''));
+  const d = spiral.completeness(run(imp().model, 'setClue', 'outward', 0, ''));
   assert.equal(d[0].message, 'Outward 1 (cells 6–9) has no clue.');
   assert.deepEqual(d[0].target, { cut: 'outward', entry: 0 });
 });
 
-test('newModel: blank cells, one entry per cut', () => {
-  const m = spiral.newModel({ cells: 40 });
-  assert.equal(m.cells.length, 40);
-  assert.ok(m.cells.every(c => c === ''));
-  assert.deepEqual(m.cuts.inward.starts, [0]);
-  assert.deepEqual(m.cuts.outward.starts, [0]);
-  assert.equal(m.nextId, 3);
-  assert.deepEqual(spiral.sizeFields, [{ name: 'cells', label: 'Cells', min: 40, max: 200, default: 78 }]);
-});
-
-test('fromYaml: a file that is not shaped like a spiral puzzle throws a StructureError, not a TypeError', () => {
-  assert.throws(() => spiral.fromYaml({ kind: 'spiral', title: 'T' }), StructureError);
-  assert.throws(() => spiral.fromYaml({ kind: 'spiral', title: 'T', inward: [null], outward: [] }), StructureError);
-  assert.throws(() => spiral.fromYaml({ kind: 'spiral', title: 'T', inward: [{ clue: 'c', answer: 42 }], outward: [] }), StructureError);
+test('isModel looks inside: cells, starts, entries and circles must be sound', () => {
+  const { model } = imp();
+  assert.equal(spiral.isModel(model), true);
+  const bad = (patch) => assert.equal(spiral.isModel({ ...model, ...patch }), false, JSON.stringify(patch).slice(0, 60));
+  // The starts and entries of both cuts must line up.
+  bad({ cuts: { ...model.cuts, inward: { ...model.cuts.inward, entries: model.cuts.inward.entries.slice(1) } } });
+  bad({ cuts: { ...model.cuts, outward: { ...model.cuts.outward, starts: [2, 4] } } });
+  bad({ cuts: { ...model.cuts, inward: { ...model.cuts.inward, starts: [0, 99] } } });
+  bad({ cuts: { ...model.cuts, outward: { ...model.cuts.outward, entries: model.cuts.outward.entries.map(e => ({ id: e.id })) } } });
+  bad({ cells: [null, ...model.cells.slice(1)] });
+  bad({ cells: ['A', ...model.cells.slice(1)] });
+  bad({ circles: [1.5] });
+  bad({ circles: [99] });
 });
 
 // ── navigation helpers the editor uses ──────────────────────────────────────
@@ -349,62 +292,4 @@ test('entryAtCell: which entry of a cut covers a cell', () => {
   assert.equal(spiral.entryAtCell(model, 'inward', 4), 1);
   assert.equal(spiral.entryAtCell(model, 'outward', 8), 0);
   assert.equal(spiral.entryAtCell(model, 'outward', 4), 1);
-});
-
-// ── robustness ──────────────────────────────────────────────────────────────
-
-test('fromYaml: a puzzle with no cells, or an answer with no letters, throws a StructureError', () => {
-  assert.throws(() => spiral.fromYaml({ kind: 'spiral', title: 'T', inward: [], outward: [] }), (e) => e instanceof StructureError && /no cells/.test(e.message));
-  const p = puzzle(); p.inward[0].answer = '—';
-  assert.throws(() => imp(p), (e) => e instanceof StructureError && /at least one letter/.test(e.message));
-});
-
-test('fromYaml: a clue or title that is not text throws a StructureError', () => {
-  const clue = puzzle(); clue.inward[0].clue = 1984;
-  assert.throws(() => imp(clue), (e) => e instanceof StructureError && /clue/.test(e.message));
-  const title = puzzle(); title.title = 2024;
-  assert.throws(() => imp(title), (e) => e instanceof StructureError && /title/.test(e.message));
-});
-
-test('the cell count never reaches zero', () => {
-  const { model } = imp();
-  const one = { ...model, cells: ['a'], cuts: { inward: { starts: [0], entries: [model.cuts.inward.entries[0]] }, outward: { starts: [0], entries: [model.cuts.outward.entries[0]] } }, circles: [] };
-  assert.deepEqual(run(one, 'deleteCell', 0), one);
-});
-
-test('insertCell and deleteCell use the given index, not a diff of the letters', () => {
-  const { model } = imp();
-  let same = model;                                                    // 9 equal cells, a break at 4, a circle at 5
-  for (let i = 0; i < 9; i++) same = run(same, 'setCell', i, 'x');
-  same = run(same, 'toggleCircle', 5);
-  const inserted = run(same, 'insertCell', 2);
-  assert.deepEqual(inserted.cuts.inward.starts, [0, 5]);      // the break shifts with the cells after the insert
-  assert.deepEqual(inserted.circles, [6]);
-  const deleted = run(same, 'deleteCell', 2);
-  assert.deepEqual(deleted.cuts.inward.starts, [0, 3]);
-  assert.deepEqual(deleted.circles, [4]);
-});
-
-test('attachOrphan with an entry that no longer exists changes nothing', () => {
-  const { model } = imp();
-  const orphaned = run(model, 'toggleBreak', 'outward', 4);
-  assert.deepEqual(run(orphaned, 'attachOrphan', orphaned.orphans[0].id, 'inward', 99), orphaned);
-  assert.deepEqual(run(orphaned, 'attachOrphan', orphaned.orphans[0].id, 'nowhere', 0), orphaned);
-});
-
-test('isModel looks inside: cells, starts, entries and circles must be sound', () => {
-  const { model } = imp();
-  assert.equal(spiral.isModel(model), true);
-  // The starts and entries of both cuts must line up.
-  const short = { ...model, cuts: { ...model.cuts, inward: { ...model.cuts.inward, entries: model.cuts.inward.entries.slice(1) } } };
-  assert.equal(spiral.isModel(short), false);
-  const off = { ...model, cuts: { ...model.cuts, outward: { ...model.cuts.outward, starts: [2, 4] } } };
-  assert.equal(spiral.isModel(off), false);
-  const bad = (patch) => assert.equal(spiral.isModel({ ...model, ...patch }), false, JSON.stringify(patch).slice(0, 60));
-  bad({ cells: [null, ...model.cells.slice(1)] });
-  bad({ cells: ['A', ...model.cells.slice(1)] });
-  bad({ cuts: { ...model.cuts, inward: { ...model.cuts.inward, starts: [0, 99] } } });
-  bad({ cuts: { ...model.cuts, outward: { ...model.cuts.outward, entries: model.cuts.outward.entries.map(e => ({ id: e.id })) } } });
-  bad({ circles: [1.5] });
-  bad({ circles: [99] });
 });

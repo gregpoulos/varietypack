@@ -17,9 +17,12 @@ function puzzleDataOf(html) {
 }
 
 // Build a puzzle YAML file to an HTML file, as `varietypack build` does, and return
-// { title }. Throws on a load error or a build error. `io` is writePuzzlePage's
-// ({ stderr }), for a test that reads the warnings.
-function buildPuzzleFile(inputPath, outputPath, options = {}, io) {
+// { title }. Throws on a load error or a build error. Warnings and notes are dropped
+// unless `io` (writePuzzlePage's { stderr }) asks for them: fixtures carry warnings by
+// design (cw-9's uncrossed cells), and printed on every build they would bury a failing
+// test's output.
+const QUIET = { stderr: { write() {} } };
+function buildPuzzleFile(inputPath, outputPath, options = {}, io = QUIET) {
   const loaded = loadKnownPuzzle(inputPath);
   if (loaded.error) throw new Error(loaded.error);
   return buildKnownPuzzle(loaded, inputPath, outputPath, options, io);

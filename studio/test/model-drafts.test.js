@@ -2,14 +2,13 @@
 
 const { test } = require('node:test');
 const assert   = require('node:assert/strict');
-const fs       = require('fs');
-const path     = require('path');
-const { newDoc, openText } = require('../src/model/doc');
+const { newDoc } = require('../src/model/doc');
 const { STRUCTURED } = require('../src/model/kinds');
 const { serializeDraft, parseDraft, indexEntry } = require('../src/model/drafts');
+const { openExample } = require('./helpers');
 
-const ROOT = path.resolve(__dirname, '..', '..');
 const doc = newDoc({ id: 'd1', now: 7, kind: 'spiral', yaml: 'kind: spiral\n' });
+const NOT_A_DRAFT = /Not a studio draft file/;
 
 test('serializeDraft then parseDraft round-trips the document', () => {
   const text = serializeDraft(doc, '2026-10-06T00:00:00.000Z');
@@ -19,36 +18,51 @@ test('serializeDraft then parseDraft round-trips the document', () => {
 
 test('a structured draft of every kind round-trips', () => {
   for (const kind of Object.keys(STRUCTURED)) {
-    const { doc: d } = openText(fs.readFileSync(path.join(ROOT, 'examples', `${kind}.yaml`), 'utf8'), { id: 's', now: 1 });
+    const d = openExample(kind);
     assert.equal(d.mode, 'structured', kind);
     assert.deepEqual(parseDraft(serializeDraft(d, 'x')), d, kind);
   }
 });
 
-test('parseDraft rejects an object that is not a draft', () => {
-  assert.throws(() => parseDraft('{}'), /Not a studio draft file/);
-});
-
-test('parseDraft rejects text that is not JSON', () => {
-  assert.throws(() => parseDraft('kind: spiral'), /Not a studio draft file/);
-});
-
-test('parseDraft rejects a draft from a newer studio, naming its version', () => {
+test('parseDraft names the version of a draft from a newer studio', () => {
   assert.throws(() => parseDraft('{"studio":2}'), /saved by a newer studio \(version 2\)/);
 });
 
-test('parseDraft rejects a draft file with no document', () => {
-  assert.throws(() => parseDraft('{"studio":1}'), /Not a studio draft file/);
+test('parseDraft refuses a file that is not a draft, or a draft with no document it can open', () => {
+  const cases = {
+    'not JSON': 'kind: spiral',
+    'not a draft': '{}',
+    'no document': '{"studio":1}',
+    'not a studio document': '{"studio":1,"doc":{"yaml":"x"}}',
+    'a yaml document with no text': '{"studio":1,"doc":{"id":"x","mode":"yaml"}}',
+    'a muddled document with no file': '{"studio":1,"doc":{"id":"x","mode":"muddled","yaml":"","muddled":null}}',
+    'an unknown mode': '{"studio":1,"doc":{"id":"x","mode":"nonsense","yaml":""}}',
+    'a structured model of no known shape': '{"studio":1,"doc":{"id":"x","mode":"structured","model":{"kind":"spiral"}}}',
+    'a structured model missing its cut': '{"studio":1,"doc":{"id":"x","mode":"structured","model":{"kind":"snake-charmer","ring":[]}}}',
+  };
+  for (const [why, text] of Object.entries(cases)) assert.throws(() => parseDraft(text), NOT_A_DRAFT, why);
 });
 
-test('parseDraft rejects a document that is not a studio document', () => {
-  assert.throws(() => parseDraft('{"studio":1,"doc":{"yaml":"x"}}'), /Not a studio draft file/);
-});
-
-test('parseDraft rejects a yaml document with no text, and a muddled one with no file', () => {
-  assert.throws(() => parseDraft('{"studio":1,"doc":{"id":"x","mode":"yaml"}}'), /Not a studio draft file/);
-  assert.throws(() => parseDraft('{"studio":1,"doc":{"id":"x","mode":"muddled","yaml":"","muddled":null}}'), /Not a studio draft file/);
-  assert.throws(() => parseDraft('{"studio":1,"doc":{"id":"x","mode":"nonsense","yaml":""}}'), /Not a studio draft file/);
+// A structured draft whose model is shaped wrongly must be refused when it is read, not
+// crash the reducer when the document opens.
+test('parseDraft refuses a structured draft whose model is not sound', () => {
+  const draftOf = (mutate) => {
+    const d = JSON.parse(JSON.stringify(openExample('spiral')));
+    mutate(d);
+    return JSON.stringify({ studio: 1, doc: d });
+  };
+  const cases = {
+    'cuts not shaped like cuts': d => { d.model.cuts = { inward: {}, outward: {} }; },
+    'entries not a list': d => { d.model.cuts.inward.entries = 'x'; },
+    'starts not from 0': d => { d.model.cuts.outward.starts = [1, 2]; },
+    'an entry short': d => { d.model.cuts.inward.entries = d.model.cuts.inward.entries.slice(1); },
+    'a null entry': d => { d.model.cuts.inward.entries[0] = null; },
+    'cells not letters': d => { d.model.cells = d.model.cells.map(() => 5); },
+    'a circle off the board': d => { d.model.circles = [d.model.cells.length + 3]; },
+    'no kind on the document': d => { d.kind = null; },
+    'a document kind unlike its model': d => { d.kind = 'snake-charmer'; },
+  };
+  for (const [why, mutate] of Object.entries(cases)) assert.throws(() => parseDraft(draftOf(mutate)), NOT_A_DRAFT, why);
 });
 
 test('parseDraft fills in missing options with the defaults', () => {
@@ -57,47 +71,13 @@ test('parseDraft fills in missing options with the defaults', () => {
   assert.equal(parseDraft('{"studio":1,"doc":{"id":"x","mode":"yaml","yaml":"a"}}').options.font, 'embed');
 });
 
-test('parseDraft rejects a structured draft whose model is not shaped like a model', () => {
-  assert.throws(() => parseDraft('{"studio":1,"doc":{"id":"x","mode":"structured","model":{"kind":"spiral"}}}'), /Not a studio draft file/);
-  assert.throws(() => parseDraft('{"studio":1,"doc":{"id":"x","mode":"structured","model":{"kind":"snake-charmer","ring":[]}}}'), /Not a studio draft file/);
-});
-
-test('a structured draft must name the same kind as its model', () => {
-  const sc = newDoc({ id: 'sc', now: 1, kind: 'snake-charmer', size: { cells: 16 } });
-  for (const kind of [null, 'spiral', undefined]) {
-    assert.throws(() => parseDraft(serializeDraft({ ...sc, kind }, 'x')), /Not a studio draft file/, String(kind));
-  }
-});
-
-test('indexEntry carries what the draft list shows', () => {
-  assert.deepEqual(indexEntry(doc, 'My Puzzle'), { id: 'd1', title: 'My Puzzle', kind: 'spiral', updatedAt: 7 });
-});
-
-// A structured draft whose model is shaped wrongly must be refused at parse time, not
-// crash the reducer when the document opens.
-function structuredDraft(mutate) {
-  const text = fs.readFileSync(path.join(ROOT, 'examples', 'spiral.yaml'), 'utf8');
-  const d = JSON.parse(JSON.stringify(openText(text, { id: 's', now: 1 }).doc));
-  mutate(d.model);
-  return JSON.stringify({ studio: 1, doc: d });
-}
-
-test('parseDraft rejects a structured model whose cuts are not shaped like cuts', () => {
-  const bad = [
-    m => { m.cuts = { inward: {}, outward: {} }; },
-    m => { m.cuts.inward.entries = 'x'; },
-    m => { m.cuts.outward.starts = [1, 2]; },
-    m => { m.cuts.inward.entries = m.cuts.inward.entries.slice(1); },
-    m => { m.cuts.inward.entries[0] = null; },
-    m => { m.cells = m.cells.map(() => 5); },
-    m => { m.circles = [m.cells.length + 3]; },
-  ];
-  for (const mutate of bad) assert.throws(() => parseDraft(structuredDraft(mutate)), /Not a studio draft file/);
-});
-
 test('a draft with an unknown previewTheme loads with it null; a known one is kept', () => {
   const draft = (t) => `{"studio":1,"doc":{"id":"x","mode":"yaml","yaml":"a","options":{"previewTheme":${JSON.stringify(t)}}}}`;
   assert.equal(parseDraft(draft('nonsense')).options.previewTheme, null);
   assert.equal(parseDraft(draft(7)).options.previewTheme, null);
   assert.equal(parseDraft(draft('skeleton')).options.previewTheme, 'skeleton');
+});
+
+test('indexEntry carries what the draft list shows', () => {
+  assert.deepEqual(indexEntry(doc, 'My Puzzle'), { id: 'd1', title: 'My Puzzle', kind: 'spiral', updatedAt: 7 });
 });

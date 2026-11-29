@@ -46,9 +46,9 @@ test('toggle does nothing once the board is solved', () => {
   assert.equal(composer.isComposing(0), false);
 });
 
-// A locked cell (checked or revealed) can't be edited, so nothing composes on it; with
-// this, no cell is ever composing and confirmed right at once.
-// The one statement of where composition may open, which the Rebus button reads.
+// canCompose is the one statement of where composition may open, which the Rebus button
+// reads. A locked cell (checked or revealed) can't be edited, so nothing composes on it;
+// with this, no cell is ever composing and confirmed right at once.
 test('canCompose is false on a locked cell or a solved board, true otherwise', () => {
   assert.equal(harness({ 0: 'A' }).composer.canCompose(0), true);
   assert.equal(harness({ 0: 'A' }, { locked: [0] }).composer.canCompose(0), false);

@@ -9,13 +9,12 @@ const yaml     = require('js-yaml');
 const { bundleCore, ROOT } = require('../build');
 const { buildFromObject } = require('../../shared/build/buildFromObject');
 const { muddlePuzzle, MUDDLED_DUMP_OPTIONS } = require('../../shared/build/muddleUtils');
-const { KINDS } = require('../../shared/build/tools');
+const { KINDS, hooksFor } = require('../../shared/build/tools');
 
 // The studio's core is the repo's build path bundled for the browser. These tests prove
 // it produces the CLI's bytes for every example and fixture. A failure means the
-// studio bundle has drifted from the build path.
-
-const HOOKS = Object.fromEntries(KINDS.map(k => [k, require(`../../${k}/src/builder`).HOOKS]));
+// studio bundle has drifted from the build path. That the bundle carries no path of the
+// build machine is page.test.js's, since the page that ships holds the core.
 
 function sourceFiles() {
   const files = [];
@@ -53,7 +52,7 @@ for (const minify of [false, true]) {
       for (const { name, options } of VARIANTS) {
         if (options.muddle && /\.muddled\.yaml$/.test(file)) continue;
         const where = `${path.relative(ROOT, file)} [${name}]`;
-        const expected = buildFromObject(puzzle, options, HOOKS[puzzle.kind]);
+        const expected = buildFromObject(puzzle, options, hooksFor(puzzle.kind));
         ctx.__text = text;
         ctx.__opts = JSON.stringify(options);
         // Cross the realm boundary as JSON: deepStrictEqual checks prototypes.
@@ -80,14 +79,9 @@ test('core bundle muddles every source YAML exactly as varietypack muddle does',
     if (/\.muddled\.yaml$/.test(file)) continue;
     const text = fs.readFileSync(file, 'utf8');
     const p = yaml.load(text);
-    const expected = yaml.dump(muddlePuzzle(p, HOOKS[p.kind]).muddled, MUDDLED_DUMP_OPTIONS);
+    const expected = yaml.dump(muddlePuzzle(p, hooksFor(p.kind)).muddled, MUDDLED_DUMP_OPTIONS);
     ctx.__text = text;
     const actual = vm.runInContext('studioCore.muddle(studioCore.parseYaml(__text)).text', ctx);
     assert.equal(actual, expected, path.relative(ROOT, file));
   }
-});
-
-test('core bundle contains no absolute path from the build machine', async () => {
-  const code = await bundleCore();
-  assert.ok(!code.includes(ROOT));
 });

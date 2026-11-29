@@ -2,13 +2,9 @@
 
 const { test } = require('node:test');
 const assert   = require('node:assert/strict');
-const fs       = require('fs');
-const path     = require('path');
-const yaml     = require('js-yaml');
 const core     = require('../src/core');
-
-const ROOT = path.resolve(__dirname, '..', '..');
-const load = (rel) => yaml.load(fs.readFileSync(path.join(ROOT, rel), 'utf8'));
+const layout   = require('../../snake-charmer/src/layout.mjs');
+const { loadRepo } = require('./helpers');
 
 test('checkText: reports a parse error without throwing', () => {
   const r = core.checkText('title: [unclosed');
@@ -32,7 +28,7 @@ test('validate and checkPuzzle: unknown kind', () => {
 });
 
 test('checkPuzzle: validator errors, no html', () => {
-  const p = load('spiral/test/fixtures/test-78.yaml');
+  const p = loadRepo('spiral/test/fixtures/test-78.yaml');
   p.inward = p.inward.slice(0, 1);
   const r = core.checkPuzzle(p);
   assert.ok(r.errors.length > 0);
@@ -40,7 +36,7 @@ test('checkPuzzle: validator errors, no html', () => {
 });
 
 test('checkPuzzle: a valid puzzle returns html and title', () => {
-  const p = load('examples/spiral.yaml');
+  const p = loadRepo('examples/spiral.yaml');
   const r = core.checkPuzzle(p);
   assert.deepEqual(r.errors, []);
   assert.ok(r.html.includes('window.PUZZLE_DATA'));
@@ -60,7 +56,7 @@ test('checkPuzzle: build notes are returned', () => {
 });
 
 test('checkPuzzle: a layout failure becomes an error', () => {
-  const p = load('snake-charmer/test/fixtures/double-turn-42.yaml');
+  const p = loadRepo('snake-charmer/test/fixtures/double-turn-42.yaml');
   p.shape = 'turn';
   const r = core.checkPuzzle(p);
   assert.ok(r.errors.some(e => /turn shape requires N divisible by 4/.test(e)), r.errors.join('|'));
@@ -68,7 +64,7 @@ test('checkPuzzle: a layout failure becomes an error', () => {
 });
 
 test('checkPuzzle: a muddled puzzle builds hashed', () => {
-  const r = core.checkPuzzle(load('spiral/test/fixtures/test-78.muddled.yaml'));
+  const r = core.checkPuzzle(loadRepo('spiral/test/fixtures/test-78.muddled.yaml'));
   assert.equal(r.muddled, true);
   assert.ok(r.html.includes('"hashed": true'));
 });
@@ -81,7 +77,7 @@ test('feasibleShapes: only the shapes whose geometry exists for N', () => {
   assert.deepEqual(core.feasibleShapes(9), []);
 });
 
-test('autoShape is exposed by the core', () => {
-  assert.equal(core.autoShape(48), 'double-turn');
-  assert.equal(core.autoShape(44), 'stadium');
+test('the core passes on the layout\'s autoShape and shape names', () => {
+  assert.equal(core.autoShape, layout.autoShape);
+  assert.equal(core.SHAPE_NAMES, layout.SHAPE_NAMES);
 });

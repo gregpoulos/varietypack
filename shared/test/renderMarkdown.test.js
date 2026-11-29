@@ -99,3 +99,8 @@ test('renderInstructionsMarkdown: blank-line-separated text becomes separate <p>
 test('renderInstructionsMarkdown: inline formatting works inside a paragraph', () => {
   assert.equal(renderInstructionsMarkdown('Answers read **inward**.'), '<p>Answers read <strong>inward</strong>.</p>\n');
 });
+
+test('renderInstructionsMarkdown: a link opens in a new tab, safely, as in a clue', () => {
+  assert.match(renderInstructionsMarkdown('See [this](https://example.com).'),
+    /<a href="https:\/\/example\.com" target="_blank" rel="noopener noreferrer">this<\/a>/);
+});

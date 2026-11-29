@@ -8,7 +8,7 @@
 const path = require('path');
 const { devices } = require('@playwright/test');
 const { buildPuzzleFile } = require('../test/helpers');
-const { buildVariant } = require('./helpers');
+const { buildWithClues } = require('./helpers');
 
 // The smallest current iPhone (WebKit) and a large Android (Chromium) — the width
 // extremes a layout has to survive, one per mobile engine Playwright can emulate.
@@ -68,18 +68,10 @@ function scrollFlush(page) {
 const LONG_CLUE = 'Restored watermill that once ground grain for virtually the whole surrounding ' +
   'village, now a museum of rural life with a working wheel and a tea room by the race';
 
-// Writes <tmpDir>/<name>.yaml, the fixture with every clue replaced by `${text} (n)`
-// (n counting from 1, so moving to another clue changes the text), and builds
-// <tmpDir>/<name>.html from it; returns the html path.
+// Builds <tmpDir>/<name>.html, the fixture with every clue replaced by `${text} (n)`,
+// numbered so that moving to another clue changes the text; returns the html path.
 function buildClueVariant(fixture, text, name, tmpDir) {
-  let n = 0;
-  const withClues = v => {
-    if (Array.isArray(v)) return v.map(withClues);
-    if (v === null || typeof v !== 'object') return v;
-    return Object.fromEntries(Object.entries(v).map(([k, x]) =>
-      [k, k === 'clue' ? `${text} (${++n})` : withClues(x)]));
-  };
-  return buildVariant(fixture.yamlPath, withClues, name, tmpDir);
+  return buildWithClues(fixture.yamlPath, n => `${text} (${n})`, name, tmpDir);
 }
 
 // Visible buttons and grid cells whose center is on screen but not the topmost element

@@ -192,7 +192,7 @@ for (const { tool } of TOOL_FIXTURES) {
       expect(seen.size).toBeGreaterThan(1);
     }
 
-    test(`[${tool}] following keeps the cursor in view`, async ({ page }) => {
+    test(`following keeps the cursor in view`, async ({ page }) => {
       await load(page, tool);
       await pinch(page, { fx: 0.25, fy: 0.25 }, 50, 150);
       await settle(page);
@@ -201,7 +201,7 @@ for (const { tool } of TOOL_FIXTURES) {
 
     if (tool === 'marching-bands') {
       // A band is often wider than the view, which is why the check is on the cursor.
-      test(`[${tool}] following keeps the cursor in view in band mode`, async ({ page }) => {
+      test(`following keeps the cursor in view in band mode`, async ({ page }) => {
         await load(page, tool);
         const mode = await page.locator(MODE_TOGGLE).textContent();
         await pinch(page, { fx: 0.25, fy: 0.25 }, 50, 150);
@@ -214,7 +214,7 @@ for (const { tool } of TOOL_FIXTURES) {
       });
     }
 
-    test(`[${tool}] unzoomed, the viewBox is the engine's own`, async ({ page }) => {
+    test(`unzoomed, the viewBox is the engine's own`, async ({ page }) => {
       await load(page, tool);
       const original = await viewBoxAttr(page);
       await pinch(page, { fx: 0.5, fy: 0.5 }, 150, 50);
@@ -223,7 +223,7 @@ for (const { tool } of TOOL_FIXTURES) {
       expect(touchAction).toBe('none');
     });
 
-    test(`[${tool}] pinch zooms in and taps still select cells`, async ({ page }) => {
+    test(`pinch zooms in and taps still select cells`, async ({ page }) => {
       await load(page, tool);
       const before = await viewBox(page);
       // Around a cell, and only 1.5x: an axis on which the grid fits stays centered,
@@ -258,7 +258,7 @@ async function svgColorsAt(page, points) {
 }
 
 test.describe('[spiral] edge shadow', () => {
-  test('[spiral] the shadow falls on cells and never on the page around the grid', async ({ page }) => {
+  test('the shadow falls on cells and never on the page around the grid', async ({ page }) => {
     await load(page, 'spiral');
     // Into the grid's top-left corner, where the round grid leaves its box's corner bare.
     await pinch(page, { fx: 0.02, fy: 0.02 }, 50, 200);
@@ -291,7 +291,7 @@ test.describe('[spiral] edge shadow', () => {
 test.describe('[crushword] grid zoom', () => {
   test.beforeEach(async ({ page }) => load(page, 'crushword'));
 
-  test('[crushword] double-tap toggles zoom without switching direction', async ({ page }) => {
+  test('double-tap toggles zoom without switching direction', async ({ page }) => {
     const original = await viewBoxAttr(page);
     const before = await viewBox(page);
     const direction = await page.locator(DIRECTION_LABEL).textContent();
@@ -313,7 +313,7 @@ test.describe('[crushword] grid zoom', () => {
     expect(await viewBoxAttr(page)).toBe(original);
   });
 
-  test('[crushword] a single tap on the active cell switches direction at once', async ({ page }) => {
+  test('a single tap on the active cell switches direction at once', async ({ page }) => {
     const before = await viewBox(page);
     const direction = await page.locator(DIRECTION_LABEL).textContent();
     // 1.5x: the grid is wider than tall, so its height still fits and stays centered,
@@ -327,20 +327,7 @@ test.describe('[crushword] grid zoom', () => {
     await expect(page.locator(DIRECTION_LABEL)).not.toHaveText(direction, { timeout: 200 });
   });
 
-  test('[crushword] a hand pan stays put', async ({ page }) => {
-    const before = await viewBox(page);
-    await pinch(page, { fx: 0.5, fy: 0.5 }, 50, 150);
-    await settle(page);
-    await drag(page, { fx: 0.5, fy: 0.5 }, [0, 0], [60, 0]);
-    await settle(page);
-    const panned = await viewBoxAttr(page);
-    expect((await viewBox(page)).width).toBeLessThan(before.width);
-    await page.locator('#menu-btn').tap();
-    await page.locator('#menu-btn').tap();
-    expect(await viewBoxAttr(page)).toBe(panned);
-  });
-
-  test('[crushword] Clues and back keeps the view', async ({ page }) => {
+  test('Clues and back keeps the view', async ({ page }) => {
     const before = await viewBox(page);
     await pinch(page, { fx: 0.5, fy: 0.5 }, 50, 150);
     await settle(page);
@@ -351,7 +338,7 @@ test.describe('[crushword] grid zoom', () => {
     expect(await viewBoxAttr(page)).toBe(zoomed);
   });
 
-  test('[crushword] resize keeps zoom and re-clamps', async ({ page }) => {
+  test('resize keeps zoom and re-clamps', async ({ page }) => {
     const before = await viewBox(page);
     await pinch(page, { fx: 0.5, fy: 0.5 }, 50, 150);
     await settle(page);
@@ -364,7 +351,7 @@ test.describe('[crushword] grid zoom', () => {
     expect((await viewBox(page)).width).toBeLessThan(before.width);
   });
 
-  test('[crushword] beforeprint restores the whole grid', async ({ page }) => {
+  test('beforeprint restores the whole grid', async ({ page }) => {
     const original = await viewBoxAttr(page);
     await pinch(page, { fx: 0.5, fy: 0.5 }, 50, 150);
     await settle(page);
@@ -376,7 +363,7 @@ test.describe('[crushword] grid zoom', () => {
     expect(await viewBoxAttr(page)).toBe(zoomed);
   });
 
-  test('[crushword] following keeps the cursor in view through ‹ ›', async ({ page }) => {
+  test('following keeps the cursor in view through ‹ ›', async ({ page }) => {
     const before = await viewBoxAttr(page);
     await pinch(page, { fx: 0.25, fy: 0.25 }, 50, 150);
     await settle(page);
@@ -390,7 +377,7 @@ test.describe('[crushword] grid zoom', () => {
     expect(seen.has(before)).toBe(false);
   });
 
-  test('[crushword] a short entry is shown whole', async ({ page }) => {
+  test('a short entry is shown whole', async ({ page }) => {
     await pinch(page, { fx: 0.5, fy: 0.5 }, 100, 130);
     await settle(page);
     let wholeEntries = 0;
@@ -411,7 +398,7 @@ test.describe('[crushword] grid zoom', () => {
     expect(wholeEntries).toBeGreaterThan(0);
   });
 
-  test('[crushword] a hand pan stays until the cursor moves or a letter is typed', async ({ page }) => {
+  test('a hand pan stays until the cursor moves or a letter is typed', async ({ page }) => {
     await pinch(page, '.active-cell', 50, 150);
     await settle(page);
     await drag(page, { fx: 0.5, fy: 0.5 }, [0, 0], [250, 0]);
@@ -425,7 +412,7 @@ test.describe('[crushword] grid zoom', () => {
     expect(await inside(page, '.active-cell')).toBe(true);
   });
 
-  test('[crushword] a change made on the Clues screen is followed on return', async ({ page }) => {
+  test('a change made on the Clues screen is followed on return', async ({ page }) => {
     await pinch(page, { fx: 0.25, fy: 0.25 }, 50, 150);
     await settle(page);
     await page.locator('#clues-btn').tap();
@@ -434,7 +421,7 @@ test.describe('[crushword] grid zoom', () => {
     expect(await inside(page, '.active-cell')).toBe(true);
   });
 
-  test('[crushword] caret stays in the active cell while zoomed', async ({ page }) => {
+  test('caret stays in the active cell while zoomed', async ({ page }) => {
     await pinch(page, { fx: 0.5, fy: 0.5 }, 50, 150);
     await settle(page);
     const cell = await tappableCell(page);
@@ -450,7 +437,7 @@ test.describe('[crushword] grid zoom', () => {
     expect(fits).toBe(true);
   });
 
-  test('[crushword] a tap with a few px of jitter still selects its cell', async ({ page }) => {
+  test('a tap with a few px of jitter still selects its cell', async ({ page }) => {
     const id = await page.evaluate(() => {
       const el = document.querySelector('.cell:not(.active-cell):not(.active-entry)');
       const r = el.getBoundingClientRect();
@@ -500,7 +487,7 @@ test.describe('[crushword] animated zoom', () => {
     return -Math.max(2, 12 / k);
   });
 
-  test('[crushword] following glides and settles where a jump lands', async ({ page }) => {
+  test('following glides and settles where a jump lands', async ({ page }) => {
     const start = await zoomIn(page);
     const { atOnce, afterFrame } = await pressKeys(page, 'Tab', 6);
     expect(atOnce).toBe(start);
@@ -512,7 +499,7 @@ test.describe('[crushword] animated zoom', () => {
     expect(await jumpTarget(page, 6)).toBe(end);
   });
 
-  test('[crushword] a drag past the left edge overshoots, then rests a margin past it', async ({ page }) => {
+  test('a drag past the left edge overshoots, then rests a margin past it', async ({ page }) => {
     await zoomIn(page);
     const { atOnce } = await drag(page, { fx: 0.5, fy: 0.5 }, [0, 0], [400, 0]);
     await settle(page);
@@ -527,7 +514,7 @@ test.describe('[crushword] animated zoom', () => {
     expect((await viewBox(page)).x).toBeCloseTo(x, 1);
   });
 
-  test('[crushword] a tap during a spring-back still rests in bounds', async ({ page }) => {
+  test('a tap during a spring-back still rests in bounds', async ({ page }) => {
     await zoomIn(page);
     await drag(page, { fx: 0.5, fy: 0.5 }, [0, 0], [400, 0], { thenTap: true });
     await settle(page);
@@ -535,7 +522,7 @@ test.describe('[crushword] animated zoom', () => {
     expect(Math.abs((await viewBox(page)).x - await restingLeftX(page))).toBeLessThan(0.5);
   });
 
-  test('[crushword] a tap during a pinch-out spring-back rests on the whole grid', async ({ page }) => {
+  test('a tap during a pinch-out spring-back rests on the whole grid', async ({ page }) => {
     const original = await viewBoxAttr(page);
     const { atOnce } = await pinch(page, { fx: 0.5, fy: 0.5 }, 150, 50, { thenTap: true });
     expect(atOnce).not.toBe(original);
@@ -543,7 +530,7 @@ test.describe('[crushword] animated zoom', () => {
     expect(await settled(page)).toBe(original);
   });
 
-  test('[crushword] a drag on the whole grid stretches, then springs back to the engine\'s viewBox', async ({ page }) => {
+  test('a drag on the whole grid stretches, then springs back to the engine\'s viewBox', async ({ page }) => {
     const original = await viewBoxAttr(page);
     const before = await viewBox(page);
     const { atOnce } = await drag(page, { fx: 0.5, fy: 0.5 }, [0, 0], [120, 80]);
@@ -556,7 +543,7 @@ test.describe('[crushword] animated zoom', () => {
     expect(await settled(page)).toBe(original);
   });
 
-  test('[crushword] an over-pinch springs back around the fingers\' last midpoint', async ({ page }) => {
+  test('an over-pinch springs back around the fingers\' last midpoint', async ({ page }) => {
     const box = await page.locator('#grid-pane svg').boundingBox();
     const mx = box.x + box.width * 0.4, my = box.y + box.height * 0.5;
     const { atOnce } = await pinch(page, { fx: 0.4, fy: 0.5 }, 40, 400);
@@ -571,7 +558,7 @@ test.describe('[crushword] animated zoom', () => {
     expect(Math.abs(box.y + (py - end.y) * box.height / end.height - my)).toBeLessThan(2);
   });
 
-  test('[crushword] a tap mid-glide selects the cell under the finger', async ({ page }) => {
+  test('a tap mid-glide selects the cell under the finger', async ({ page }) => {
     const start = await zoomIn(page);
     const box = await page.locator('#grid-pane svg').boundingBox();
     const x = box.x + box.width * 0.5, y = box.y + box.height * 0.5;
@@ -595,7 +582,7 @@ test.describe('[crushword] animated zoom', () => {
     expect(landedIn).not.toBe(await jumpTarget(page, 6));
   });
 
-  test('[crushword] Clues mid-glide shows where the glide was heading', async ({ page }) => {
+  test('Clues mid-glide shows where the glide was heading', async ({ page }) => {
     await zoomIn(page);
     await pressKeys(page, 'Tab', 6);
     // A few frames go by while the grid is hidden, as they would for a real visit.
@@ -608,7 +595,7 @@ test.describe('[crushword] animated zoom', () => {
     expect(await jumpTarget(page, 6)).toBe(end);
   });
 
-  test('[crushword] reduced motion switched on mid-glide ends the glide at its target', async ({ page }) => {
+  test('reduced motion switched on mid-glide ends the glide at its target', async ({ page }) => {
     await zoomIn(page);
     await pressKeys(page, 'Tab', 6);
     // No further move: the switch alone ends the glide, by the next frame.
@@ -620,7 +607,7 @@ test.describe('[crushword] animated zoom', () => {
     expect(await jumpTarget(page, 6)).toBe(shown);
   });
 
-  test('[crushword] edge shadow marks the sides with more grid', async ({ page }) => {
+  test('edge shadow marks the sides with more grid', async ({ page }) => {
     const pane = page.locator('#grid-pane');
     const shadow = side => page.locator(`.edge-shadow[data-side="${side}"]`);
     const opacity = side => shadow(side).evaluate(el => getComputedStyle(el).opacity);
@@ -643,7 +630,7 @@ test.describe('[crushword] animated zoom', () => {
     await expect(pane).not.toHaveAttribute('data-more');
   });
 
-  test('[crushword] print shows the whole grid and no shadow, then returns to the target', async ({ page }) => {
+  test('print shows the whole grid and no shadow, then returns to the target', async ({ page }) => {
     const original = await viewBoxAttr(page);
     await zoomIn(page);
     await pressKeys(page, 'Tab', 6);
@@ -663,7 +650,7 @@ test.describe('[crushword] animated zoom', () => {
     expect(await jumpTarget(page, 6)).toBe(after);
   });
 
-  test('[crushword] typing keeps the cursor in view', async ({ page }) => {
+  test('typing keeps the cursor in view', async ({ page }) => {
     await pinch(page, '.active-cell', 50, 150);
     await settle(page);
     await settled(page);

@@ -188,7 +188,7 @@ test('repaintIfSolved does not call syncUI', () => {
 
 // The mid-composition-prefix case: a partly-typed cell can leave a *correct* board.
 // Without the isCellFilled exclusion this marks solved, which seals the one-way
-// completion latch on a half-entered board. Previously reachable only through Playwright.
+// completion latch on a half-entered board.
 test('checkIfFilled does not mark solved while a cell is composing, even when content is correct', () => {
   for (const hashed of [false, true]) {
     const { checker, calls } = harness({ hashed, content: SOLVED, composing: 2 });

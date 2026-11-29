@@ -136,3 +136,24 @@ test('every citation of a doc section names a heading of that doc', () => {
   }
   assert.deepEqual(broken, []);
 });
+
+// A citation of an e2e test by its title (Pinned by "<title>" in `e2e/<spec>`), or of a
+// section of a spec (Pinned in `e2e/<spec>`, "<banner>"), breaks silently when the test
+// is renamed or moved to another spec, so the quoted text must appear in that spec.
+const TEST_CITATION =
+  /[Pp]inned by "([^"]+)" in `(e2e\/[a-z-]+\.spec\.js)`|[Pp]inned in `(e2e\/[a-z-]+\.spec\.js)`, "([^"]+)"/g;
+
+test('every citation of an e2e test names a test or section of that spec', () => {
+  const broken = [];
+  for (const f of withExt('.js', '.mjs', '.jsx', '.css', '.md')) {
+    if (f === path.relative(ROOT, __filename)) continue;
+    const text = linesOf(f).map(l => l.replace(/^\s*(\/\/|#|\*|\/\*)?\s?/, '')).join(' ');
+    for (const m of text.matchAll(TEST_CITATION)) {
+      const [quoted, spec] = m[1] !== undefined ? [m[1], m[2]] : [m[4], m[3]];
+      const want = quoted.replace(/\s+/g, ' ');
+      const source = fs.readFileSync(path.join(ROOT, spec), 'utf8').replace(/\\'/g, "'").replace(/\s+/g, ' ');
+      if (!source.includes(want)) broken.push(`${f}: ${spec} → "${want}"`);
+    }
+  }
+  assert.deepEqual(broken, []);
+});

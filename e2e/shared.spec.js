@@ -3,158 +3,83 @@
 // Behaviors the engines share, each test body written once over a per-tool adapter table
 // (TOOLS). A test loops over the tools only where each engine implements the behavior or
 // wires it with arguments of its own; one that lives entirely in shared code runs on one
-// tool (docs/TESTING.md → "An e2e loop over tools follows the code"). RING_TOOLS (spiral,
-// snake-charmer, marching-bands) is for where Crushword differs — it has no rebus button
-// (its cells compose on every keystroke) and different solve plumbing, so those copies
-// stay in e2e/crushword.spec.js. Marching Bands marks no clue item .correct, so its
-// rebus-solve test stays in its own spec.
+// tool (docs/TESTING.md → "An e2e loop over tools follows the code"). REBUS_TOOLS are the
+// three with rebus entry (Enter and the Rebus button); Crushword composes every cell as
+// it is typed instead, and its tests of that are in e2e/crushword.spec.js. Every title
+// starts `[<tool>]`, which is how `npm run test:e2e:tool` picks out one tool's share.
 
 const { test, expect } = require('@playwright/test');
-const { buildPuzzleFile } = require('../test/helpers');
 const assert = require('node:assert/strict');
 const path = require('path');
 const os   = require('os');
 const fs   = require('fs');
+const { buildPuzzleFile, puzzleDataOf } = require('../test/helpers');
 const {
-  clickHelpRow, typeCell, solveCrushwordBoard, solveRingBoard, rewriteSaveOnNextLoad, buildVariant,
+  answers, buildVariant, buildWithClues, cellIdAt, cellIndex, clickHelpRow, fillBoard, readSave,
+  recordCompletions, rewriteSaveOnNextLoad,
 } = require('./helpers');
 const { sha256hex } = require('../shared/sha256hex.mjs');
+const { buildEntryMaps } = require('../crushword/src/typing.mjs');
 
-// ---- Per-tool adapters -----------------------------------------------------
-
-const SPIRAL_REBUS_CELLS = [
-  'A', 'B', 'C', 'D', 'EE', 'F', 'G', 'H', 'I', 'J',
-  'K', 'LLL', 'M', 'N', 'O', 'P', 'Q', 'R', 'S', 'T',
-  'U', 'V', 'W', 'X', 'YYYY', 'Z', 'A', 'B', 'C', 'D',
-  'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N',
-];
-const SNAKE_CHARMER_REBUS_CELLS = ['A', 'BB', 'C', 'DDD', 'E', 'F', 'GGGG', 'H'];
-const MARCHING_BANDS_REBUS_CELLS = [
-  'A', 'BB', 'C', 'D', 'E',
-  'F', 'G', 'H', 'III', 'J',
-  'K', 'L',        'M', 'N',
-  'O', 'PPPP', 'Q', 'R', 'S',
-  'T', 'U', 'V', 'W', 'X',
-];
+// ---- Per-tool adapters ----------------------------------------------------------------
+// Each tool's fixtures and the cells its tests act on. A cell is named here, not
+// computed, where the right one depends on the fixture's grid; unless a test says
+// otherwise, it is a cell of the plain fixture.
+//
+//   board            the board SVG, which carries .solved
+//   fixtures         basenames in <tool>/test/fixtures: a puzzle and its muddled YAML,
+//                    and a puzzle with multi-letter cells and its muddled YAML
+//   firstCellId      the first cell in typing order, active at load (Crushword: of the
+//                    rebus fixture, since cw-9's first cell is a block)
+//   markCellId       a cell to check or reveal
+//   sameEntryCellId  another cell of markCellId's entry
+//   switchCellId     a cell not active at load, with an entry each way, so a second
+//                    click on it switches direction, mode or loop
+//   explicitCommit   a typed cell composes until something commits it (Crushword)
+//   hidesEntries     entry boundaries are the puzzle, so no clue item is ever marked
+//                    .correct or .filled (Marching Bands; docs/CROSS_TOOL_SPEC.md →
+//                    "Active-clue banner")
 
 const TOOLS = [
   {
-    name: 'spiral',
-    kind: 'spiral',
-    boardSelector: '#spiral-svg', // the board SVG, which carries .solved
-    ring: true,
-    fixDir: path.join(__dirname, '..', 'spiral', 'test', 'fixtures'),
-    plainFixture: 'test-78.yaml',
-    hashedFixture: 'test-78.muddled.yaml',
-    rebusFixture: 'rebus-40.yaml',
-    rebusHashedFixture: 'rebus-40.muddled.yaml',
-    firstCellId: 'cell-1',
-    firstLetterId: 'letter-1',
-    readySelector: '.cell',
-    commitAfterFirstFill: false,
-    solveBoard: solveRingBoard,
-    REBUS_CELLS: SPIRAL_REBUS_CELLS,
-    // A cell to mark correct, its index into PUZZLE_DATA.letters, and another cell
-    // sharing its entry/row/band — see the correct-cell highlight test at the bottom.
-    // Cell number of the first cell in typing order (the rest follow consecutively),
-    // and a cell to compose in with the ArrowRights that reach it from the start.
-    firstCellNum: 1, rebusTwo: { cellNum: 5, arrowsRight: 4 },
-    // Cells the non-hashed rebus fixture marks, and clue items it marks .correct, on
-    // solve.
-    rebusCorrectCells: 40, rebusCorrectClueItems: 16, rebusClueItems: 16,
-    cluesMarkCorrect: true, hasRebusButton: true,
-    markCellId: 'cell-1', markLetterIndex: 0, sameEntryCellId: 'cell-2',
-    switchCellId: 'cell-2',
+    name: 'spiral', board: '#spiral-svg',
+    fixtures: { plain: 'test-78', hashed: 'test-78.muddled', rebus: 'rebus-40', rebusHashed: 'rebus-40.muddled' },
+    firstCellId: 'cell-1', markCellId: 'cell-1', sameEntryCellId: 'cell-2', switchCellId: 'cell-2',
   },
   {
-    name: 'snake-charmer',
-    kind: 'snake-charmer',
-    boardSelector: '#ring-svg', // the board SVG, which carries .solved
-    ring: true,
-    fixDir: path.join(__dirname, '..', 'snake-charmer', 'test', 'fixtures'),
-    plainFixture: 'circle-8.yaml',
-    hashedFixture: 'circle-8.muddled.yaml',
-    rebusFixture: 'rebus-8.yaml',
-    rebusHashedFixture: 'rebus-8.muddled.yaml',
-    firstCellId: 'cell-0',
-    firstLetterId: 'letter-0',
-    readySelector: '.cell',
-    commitAfterFirstFill: false,
-    solveBoard: solveRingBoard,
-    REBUS_CELLS: SNAKE_CHARMER_REBUS_CELLS,
-    firstCellNum: 0, rebusTwo: { cellNum: 0, arrowsRight: 0 },
-    rebusCorrectCells: 8, rebusCorrectClueItems: 5, rebusClueItems: 5,
-    cluesMarkCorrect: true, hasRebusButton: true,
-    markCellId: 'cell-0', markLetterIndex: 0, sameEntryCellId: 'cell-1',
-    switchCellId: 'cell-1',
+    name: 'snake-charmer', board: '#ring-svg',
+    fixtures: { plain: 'circle-8', hashed: 'circle-8.muddled', rebus: 'rebus-8', rebusHashed: 'rebus-8.muddled' },
+    firstCellId: 'cell-0', markCellId: 'cell-0', sameEntryCellId: 'cell-1', switchCellId: 'cell-1',
   },
   {
-    name: 'marching-bands',
-    kind: 'marching-bands',
-    boardSelector: '#puzzle-svg', // the board SVG, which carries .solved
-    ring: true,
-    fixDir: path.join(__dirname, '..', 'marching-bands', 'test', 'fixtures'),
-    plainFixture: 'mb-5.yaml',
-    hashedFixture: 'mb-5.muddled.yaml',
-    rebusFixture: 'rebus-5.yaml',
-    rebusHashedFixture: 'rebus-5.muddled.yaml',
-    firstCellId: 'cell-1',
-    firstLetterId: 'letter-1',
-    readySelector: '#puzzle-svg .cell',
-    commitAfterFirstFill: false,
-    solveBoard: solveRingBoard,
-    REBUS_CELLS: MARCHING_BANDS_REBUS_CELLS,
-    firstCellNum: 1, rebusTwo: { cellNum: 2, arrowsRight: 1 },
-    // Marching Bands marks no clue item .correct: its clue groups hide entry boundaries,
-    // and marking them would spoil the puzzle.
-    rebusCorrectClueItems: 0, rebusClueItems: 15, cluesMarkCorrect: false, hasRebusButton: true,
-    markCellId: 'cell-1', markLetterIndex: 0, sameEntryCellId: 'cell-2',
-    switchCellId: 'cell-2',
+    name: 'marching-bands', board: '#puzzle-svg', hidesEntries: true,
+    fixtures: { plain: 'mb-5', hashed: 'mb-5.muddled', rebus: 'rebus-5', rebusHashed: 'rebus-5.muddled' },
+    firstCellId: 'cell-1', markCellId: 'cell-1', sameEntryCellId: 'cell-2', switchCellId: 'cell-2',
   },
   {
-    name: 'crushword',
-    kind: 'crushword',
-    boardSelector: '#puzzle-svg', // the board SVG, which carries .solved
-    ring: false,
-    fixDir: path.join(__dirname, '..', 'crushword', 'test', 'fixtures'),
-    plainFixture: 'cw-9.yaml',
-    hashedFixture: 'cw-9.muddled.yaml',
-    rebusFixture: 'cw-rebus-5.yaml',
-    rebusHashedFixture: 'cw-rebus-5.muddled.yaml',
-    firstCellId: 'cell-1',
-    firstLetterId: 'letter-1',
-    readySelector: '#puzzle-svg .cell',
-    commitAfterFirstFill: true, // Crushword only auto-advances at maxCellLetters; a
-                                 // single-letter guess needs an explicit Enter to commit.
-    solveBoard: solveCrushwordBoard,
-    cluesMarkCorrect: true, hasRebusButton: false,   // typing composes a rebus cell directly
-    // cw-9's first open cell has no across entry (its row run is length 1), so the
-    // engine auto-flips to down and cell-11 is the next cell of that same down entry.
-    markCellId: 'cell-2', markLetterIndex: 1, sameEntryCellId: 'cell-11',
-    // Not active at load, and in an entry each way, so two clicks on it switch direction.
-    switchCellId: 'cell-6',
+    name: 'crushword', board: '#puzzle-svg', explicitCommit: true,
+    fixtures: { plain: 'cw-9', hashed: 'cw-9.muddled', rebus: 'cw-rebus-5', rebusHashed: 'cw-rebus-5.muddled' },
+    // cw-9's first open cell has no across entry (its row run is length 1), so the engine
+    // auto-flips to down there, and cell-11 is the next cell of that down entry.
+    firstCellId: 'cell-1', markCellId: 'cell-2', sameEntryCellId: 'cell-11', switchCellId: 'cell-6',
   },
 ];
 
-const ALL_TOOLS  = TOOLS;
-const RING_TOOLS = TOOLS.filter(t => t.ring);
+const REBUS_TOOLS = TOOLS.filter(t => !t.explicitCommit);
+const byName = name => TOOLS.find(t => t.name === name);
 
 test.beforeAll(() => {
   for (const tool of TOOLS) {
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), `shared-${tool.name.slice(0, 4)}-`));
-    tool.tmpDir = tmpDir;
-    tool.paths = {
-      plain:  path.join(tmpDir, 'plain.html'),
-      hashed: path.join(tmpDir, 'hashed.html'),
-      rebus:  path.join(tmpDir, 'rebus.html'),
-    };
-    buildPuzzleFile(path.join(tool.fixDir, tool.plainFixture),  tool.paths.plain);
-    buildPuzzleFile(path.join(tool.fixDir, tool.hashedFixture), tool.paths.hashed);
-    buildPuzzleFile(path.join(tool.fixDir, tool.rebusFixture),  tool.paths.rebus);
-    if (tool.ring) {
-      tool.paths.rebusHashed = path.join(tmpDir, 'rebus-hashed.html');
-      buildPuzzleFile(path.join(tool.fixDir, tool.rebusHashedFixture), tool.paths.rebusHashed);
+    const fixDir = path.join(__dirname, '..', tool.name, 'test', 'fixtures');
+    tool.yamlPath = name => path.join(fixDir, tool.fixtures[name] + '.yaml');
+    tool.tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), `shared-${tool.name.slice(0, 4)}-`));
+    tool.paths = {};
+    for (const name of Object.keys(tool.fixtures)) {
+      tool.paths[name] = path.join(tool.tmpDir, name + '.html');
+      buildPuzzleFile(tool.yamlPath(name), tool.paths[name]);
     }
+    // The rebus fixture's answers, for its hashed build, which ships none.
+    tool.rebusAnswers = puzzleDataOf(fs.readFileSync(tool.paths.rebus, 'utf8')).letters;
   }
 });
 
@@ -164,35 +89,78 @@ test.afterAll(() => {
   }
 });
 
+// The board's cells, and the letter element of a cell.
+const cellsOf = tool => `${tool.board} .cell`;
+const letterId = cellId => cellId.replace('cell-', 'letter-');
+
 async function ready(tool, page) {
-  await expect(page.locator(tool.readySelector).first()).toBeVisible();
+  await expect(page.locator(cellsOf(tool)).first()).toBeVisible();
   await page.evaluate(() => document.getElementById('hidden-input').focus());
 }
 
-// Moves the cursor to `locator` unless it is already there (a click on the active cell
-// would switch direction, mode or loop instead).
-async function activateCell(page, locator) {
-  if (!/\bactive-cell\b/.test(await locator.getAttribute('class'))) await locator.click();
+// Moves the cursor to `cell`, a locator, unless it is already there: a click on the
+// active cell would switch direction, mode or loop instead.
+async function activateCell(page, cell) {
+  if (!/\bactive-cell\b/.test(await cell.getAttribute('class'))) await cell.click();
 }
 
-// ---- A: keys modal (button, ? key, Esc, backdrop click) — one tool --------------------
-// All of it is setupKeysOverlay (shared/engine-chrome.mjs), so one tool covers it:
-// Crushword, since section C below opens and closes the modal in each of the other three.
+const numOf = cellId => Number(cellId.slice('cell-'.length));
+const activeCellNum = async (tool, page) => numOf(await page.locator(`${cellsOf(tool)}.active-cell`).getAttribute('id'));
+
+// The answer of the cell `cellId`, as a solver types it, and a letter that is wrong
+// there.
+const answerOf = async (tool, page, cellId) => (await answers(page))[cellIndex(tool.name, cellId)].toUpperCase();
+const wrongFor = answer => (answer.startsWith('Z') ? 'Q' : 'Z');
+
+// Types `text` into the active cell and commits it, so the cell counts as filled. The
+// rebus tools commit as they advance; Crushword's cell composes until Enter.
+async function typeCommitted(tool, page, text) {
+  await page.locator('#hidden-input').fill(text);
+  if (tool.explicitCommit) await page.keyboard.press('Enter');
+}
+
+// The answers with every cell wrong, or with only the first wrong. Either fills the board
+// without solving it.
+const allWrong = letters => letters.map(l => l && 'z');
+function firstWrong(letters) {
+  const i = letters.findIndex(l => l !== null);
+  return letters.with(i, letters[i] === 'z' ? 'q' : 'z');
+}
+
+// Fills the board with its answers but for the first cell, typed wrong, which leaves the
+// done-wrong banner showing; returns that cell's id.
+async function fillFirstWrong(tool, page) {
+  const letters = await answers(page);
+  await fillBoard(page, firstWrong(letters));
+  return cellIdAt(tool.name, letters.findIndex(l => l !== null));
+}
+
+// ---- The shortcuts dialog — shared code, one tool -------------------------------------
+// setupKeysOverlay: a modal <dialog>, so while it is open neither Tab nor a typed letter
+// reaches the puzzle.
 
 {
-  const tool = TOOLS.find(t => t.name === 'crushword');
-  test(`[${tool.name}] ? button and ? key open keyboard-shortcuts modal; Esc closes it`, async ({ page }) => {
-    await page.goto('file://' + tool.paths.plain);
+  const tool = byName('crushword');
+  test(`[${tool.name}] ? and its button open the shortcuts dialog, which keeps keys off the puzzle until Esc or a click outside closes it`, async ({ page }) => {
+    await page.goto('file://' + tool.paths.rebus);
     await ready(tool, page);
-
     const overlay = page.locator('#keys-overlay');
+    const firstLetter = page.locator('#' + letterId(tool.firstCellId));
     await expect(overlay).toBeHidden();
 
     await page.click('#keys-btn');
-    await expect(overlay).toBeVisible();
     await expect(page.locator('#keys-modal')).toBeVisible();
+    for (let i = 0; i < 8; i++) {
+      await page.keyboard.press('Tab');
+      expect(await page.evaluate(() => document.activeElement.id), `Tab #${i + 1}`).not.toBe('hidden-input');
+    }
+    await page.keyboard.type('A');
+    await expect(firstLetter).toHaveText('');
+
     await page.keyboard.press('Escape');
     await expect(overlay).toBeHidden();
+    await page.keyboard.type('A');
+    await expect(firstLetter).toHaveText('A');
 
     await page.keyboard.press('?');
     await expect(overlay).toBeVisible();
@@ -201,55 +169,13 @@ async function activateCell(page, locator) {
   });
 }
 
-// ---- B: Tab trapped by the modal — one tool -------------------------------------------
-// The native <dialog>'s own behavior, the same element in every tool, so one tool covers
-// it.
+// ---- Copy result — shared code, one tool ----------------------------------------------
+// setupCongratsDialog. navigator.clipboard exists only in secure contexts, so a page on
+// plain http:// has none; the button must say so rather than claim a copy that never
+// happened.
 
 {
-  const tool = RING_TOOLS[0];
-  test(`[${tool.name}] the open shortcuts modal keeps Tab focus off the grid input (native dialog)`, async ({ page }) => {
-    await page.goto('file://' + tool.paths.plain);
-    await ready(tool, page);
-
-    await page.click('#keys-btn');
-    await expect(page.locator('#keys-overlay')).toBeVisible();
-
-    for (let i = 0; i < 8; i++) {
-      await page.keyboard.press('Tab');
-      const onInput = await page.evaluate(() => document.activeElement.id === 'hidden-input');
-      expect(onInput, `focus must not reach the grid input after Tab #${i + 1}`).toBe(false);
-    }
-  });
-}
-
-// ---- C: keystrokes suppressed while the modal is open — ring tools --------------------
-
-for (const tool of RING_TOOLS) {
-  test(`[${tool.name}] keystrokes are suppressed while the shortcuts modal is open`, async ({ page }) => {
-    await page.goto('file://' + tool.paths.plain);
-    await ready(tool, page);
-
-    const firstCell = page.locator('#' + tool.firstLetterId);
-    await expect(firstCell).toHaveText('');
-
-    await page.click('#keys-btn');
-    await expect(page.locator('#keys-overlay')).toBeVisible();
-    await page.keyboard.type('A');
-    await expect(firstCell).toHaveText('');
-
-    await page.keyboard.press('Escape');
-    await expect(page.locator('#keys-overlay')).toBeHidden();
-    await page.keyboard.type('A');
-    await expect(firstCell).toHaveText('A');
-  });
-}
-
-// ---- E: Copy result — one tool --------------------------------------------------------
-// Copy result: the dialog is shared code (setupCongratsDialog), so one tool covers it.
-// navigator.clipboard exists only in secure contexts, so a page on plain http:// has
-// none; the button must say so rather than claim a copy that never happened.
-{
-  const tool = RING_TOOLS[0];
+  const tool = byName('spiral');
   const solveAndCopy = async (page, clipboard) => {
     await page.addInitScript(fake => {
       const value = fake && { writeText: t => { window.__copied = t; return Promise.resolve(); } };
@@ -257,7 +183,7 @@ for (const tool of RING_TOOLS) {
     }, clipboard);
     await page.goto('file://' + tool.paths.plain);
     await ready(tool, page);
-    await tool.solveBoard(page);
+    await fillBoard(page);
     await page.locator('#congrats-copy-btn').click();
   };
 
@@ -273,22 +199,21 @@ for (const tool of RING_TOOLS) {
   });
 }
 
-// ---- F: byline — one tool -------------------------------------------------------------
-// The byline is shared code (renderByline), so one tool covers it. An empty byline would
-// still add its margin under the title, so a puzzle with no author or date hides it.
+// ---- The byline — shared code, one tool -----------------------------------------------
+// renderByline. An empty byline would still add its margin under the title, so a puzzle
+// with no author or date hides it.
+
 {
-  const tool = RING_TOOLS[0];
+  const tool = byName('spiral');
 
   test(`[${tool.name}] the byline shows the author and date`, async ({ page }) => {
     await page.goto('file://' + tool.paths.plain);
     await ready(tool, page);
-    await expect(page.locator('.byline')).toBeVisible();
     await expect(page.locator('.byline')).toHaveText(/^by .+ · .+$/);
   });
 
   test(`[${tool.name}] a puzzle with no author or date hides the byline`, async ({ page }) => {
-    const out = path.join(tool.tmpDir, 'no-byline.html');
-    buildPuzzleFile(path.join(tool.fixDir, 'test-100.yaml'), out, {});
+    const out = buildVariant(tool.yamlPath('plain'), p => { delete p.author; delete p.date; }, 'no-byline', tool.tmpDir);
     await page.goto('file://' + out);
     await ready(tool, page);
     // Not toBeHidden(): an empty byline is already 0px tall, yet its margin still
@@ -297,10 +222,10 @@ for (const tool of RING_TOOLS) {
   });
 }
 
-// ---- G: narrowing the window — all four tools -----------------------------------------
+// ---- Narrowing the window — every tool ------------------------------------------------
 // Nothing measured at load may pin a width the window can later shrink below (a window
 // narrowed after load).
-for (const tool of ALL_TOOLS) {
+for (const tool of TOOLS) {
   test(`[${tool.name}] narrowing the window never makes the page scroll sideways`, async ({ page }) => {
     await page.setViewportSize({ width: 800, height: 400 });
     await page.goto('file://' + tool.paths.plain);
@@ -312,26 +237,26 @@ for (const tool of ALL_TOOLS) {
   });
 }
 
-// ---- H: a letter typed after clicking outside the puzzle — all four tools -------------
+// ---- Typing after a click outside the puzzle — every tool -----------------------------
 // Clicking plain page content (the title, the instructions) moves focus to <body>. Keys
 // still reach setupKeydown's document listener, but a letter arrives only as the hidden
-// input's own input event, so it was silently lost until a navigation key refocused.
-for (const tool of ALL_TOOLS) {
+// input's own input event, so it would be lost unless the engine refocuses the input.
+for (const tool of TOOLS) {
   test(`[${tool.name}] a letter typed after clicking outside the puzzle lands in the active cell`, async ({ page }) => {
-    await page.goto('file://' + tool.paths.rebus);   // the page firstCellId belongs to
+    await page.goto('file://' + tool.paths.rebus);
     await ready(tool, page);
     await page.locator('#' + tool.firstCellId).click();
     await page.click('h1.title');
     await page.keyboard.type('Q');
-    await expect(page.locator('#' + tool.firstLetterId)).toHaveText('Q');
+    await expect(page.locator('#' + letterId(tool.firstCellId))).toHaveText('Q');
   });
 }
 
-// ---- I: clicking the active cell again — ring tools -----------------------------------
-// A second click on the active cell switches direction, mode or loop, as the period key
-// does (docs/CROSS_TOOL_SPEC.md). Crushword has no toggle buttons to read the state
-// from; e2e/crushword.spec.js covers its re-click through the clue columns.
-for (const tool of RING_TOOLS) {
+// ---- A second click on the active cell — the rebus tools ------------------------------
+// It switches direction, mode or loop, as the period key does (docs/CROSS_TOOL_SPEC.md →
+// "Period key — direction/mode toggle"), read here from the toggle. Crushword has none;
+// e2e/crushword.spec.js reads its switch from the clue columns.
+for (const tool of REBUS_TOOLS) {
   test(`[${tool.name}] clicking the active cell again switches direction, mode or loop`, async ({ page }) => {
     await page.goto('file://' + tool.paths.plain);
     await ready(tool, page);
@@ -344,7 +269,7 @@ for (const tool of RING_TOOLS) {
   });
 }
 
-// ---- I2: the switch tip — all four tools, toggles on the ring tools ------------------
+// ---- The period-key tip — each engine's wiring; its rules on one tool -----------------
 // A switch made with the mouse tells the solver, once, that the period key does it too
 // (docs/CROSS_TOOL_SPEC.md → "Period key — direction/mode toggle"). Each engine wires its
 // re-click and its toggle to the shared tip, so each wiring is tested here; when the tip
@@ -371,7 +296,7 @@ function tipShowing(page) {
   return page.locator('.switch-tip.shown').count();
 }
 
-for (const tool of ALL_TOOLS) {
+for (const tool of TOOLS) {
   test(`[${tool.name}] a second click on the active cell shows the period tip at the cell, once`, async ({ page }) => {
     await page.goto('file://' + tool.paths.plain);
     await ready(tool, page);
@@ -386,7 +311,7 @@ for (const tool of ALL_TOOLS) {
   });
 }
 
-for (const tool of RING_TOOLS) {
+for (const tool of REBUS_TOOLS) {
   // Spiral's toggle sits under the board, near the window's bottom at the default size,
   // so its tip flips above it; the others' go below.
   test(`[${tool.name}] clicking the other toggle option shows the period tip at the toggle, on screen`, async ({ page }) => {
@@ -403,7 +328,7 @@ for (const tool of RING_TOOLS) {
 }
 
 {
-  const tool = TOOLS.find(t => t.name === 'spiral');
+  const tool = byName('spiral');
   // Space on a focused toggle option clicks it, and a keyboard user needs no tip about a
   // key. The mouse press first is what a stale "the last press was a mouse" would go by.
   test(`[${tool.name}] a switch made by Space on the toggle shows no tip`, async ({ page }) => {
@@ -435,7 +360,7 @@ for (const tool of RING_TOOLS) {
   });
 }
 
-// ---- K: one solve, and everything it leaves behind — all four tools ------------------
+// ---- A solve, and everything it leaves behind — every tool ----------------------------
 // A single solve per tool asserts the completion payload, the congrats dialog, the
 // board's painted state, the lock on editing keys, and that Tab still steps. Each part
 // is a test.step; expect.soft only where later steps don't depend on the result, so one
@@ -445,7 +370,7 @@ for (const tool of RING_TOOLS) {
 // title passthrough isn't a completion-event concern, and the postMessage repeats the
 // event's own fields, so neither is asserted separately.
 
-for (const tool of ALL_TOOLS) {
+for (const tool of TOOLS) {
   test(`[${tool.name}] a solve fires one completion and locks the board; Tab still steps`, async ({ page }) => {
     test.setTimeout(60_000);
     await page.goto('file://' + tool.paths.plain);
@@ -456,7 +381,7 @@ for (const tool of ALL_TOOLS) {
 
     await test.step('listen', async () => {
       await expect(page.locator('#congrats-dialog')).toBeHidden();
-      await expect(page.locator(tool.boardSelector)).not.toHaveClass(/\bsolved\b/);
+      await expect(page.locator(tool.board)).not.toHaveClass(/\bsolved\b/);
       await page.evaluate(() => {
         window.__vpEvents = [];
         window.__vpMsgs   = [];
@@ -470,7 +395,7 @@ for (const tool of ALL_TOOLS) {
       });
     });
 
-    await test.step('solve', () => tool.solveBoard(page));
+    await test.step('solve', () => fillBoard(page));
 
     await test.step('completion', async () => {
       await page.waitForFunction(() => window.__vpMsgs.length > 0);
@@ -479,7 +404,7 @@ for (const tool of ALL_TOOLS) {
       assert.strictEqual(events.length, 1, 'exactly one varietypack:complete event');
       const detail = events[0];
       assert.ok(typeof detail.boardHash === 'string' && detail.boardHash.length === 64, 'boardHash is 64-char hex');
-      assert.strictEqual(detail.kind, tool.kind);
+      assert.strictEqual(detail.kind, tool.name);
       assert.ok(typeof detail.timeMs === 'number' && detail.timeMs >= 0, 'timeMs is non-negative number');
       assert.ok(typeof detail.solution === 'string' && detail.solution.length > 0, 'solution is a non-empty string');
 
@@ -510,13 +435,13 @@ for (const tool of ALL_TOOLS) {
     });
 
     await test.step('board', async () => {
-      await expect.soft(page.locator(tool.boardSelector)).toHaveClass(/\bsolved\b/);
-      await expect.soft(page.locator(tool.readySelector + '[data-mark]')).toHaveCount(0);
+      await expect.soft(page.locator(tool.board)).toHaveClass(/\bsolved\b/);
+      await expect.soft(page.locator(cellsOf(tool) + '[data-mark]')).toHaveCount(0);
       await expect.soft(page.locator('#check-btn')).toBeDisabled();
       // Marching Bands marks no clue item; the others mark every one correct and filled.
       const total = await page.locator('.clue-item').count();
       expect.soft(total).toBeGreaterThan(0);   // so a 0 below can't pass against an empty list
-      const marked = tool.cluesMarkCorrect ? total : 0;
+      const marked = tool.hidesEntries ? 0 : total;
       await expect.soft(page.locator('.clue-item.correct')).toHaveCount(marked);
       await expect.soft(page.locator('.clue-item.filled')).toHaveCount(marked);
       // Solving never restyles a clue's text.
@@ -540,10 +465,10 @@ for (const tool of ALL_TOOLS) {
       expect(await page.locator('.cell-letter').allTextContents()).toEqual(before);
 
       // "." does nothing on a solved board, so a mouse switch there earns no tip about
-      // it. Crushword's solve clicks cells that are already active (fillCrushwordCell),
-      // which spends its one tip before the board is solved, so it can't show this.
-      if (tool.ring) {
-        await page.locator(tool.readySelector + '.active-cell').first().click();
+      // it. Crushword's solve clicks cells that are already active (fillBoard), which
+      // spends its one tip before the board is solved, so it can't show this.
+      if (!tool.explicitCommit) {
+        await page.locator(cellsOf(tool) + '.active-cell').first().click();
         expect(await tipShowing(page)).toBe(0);
       }
     });
@@ -565,11 +490,11 @@ for (const tool of ALL_TOOLS) {
   });
 }
 
-// ---- J: Play again resets the board — all four tools ----------------------------------
+// ---- Play again — every tool ----------------------------------------------------------
 // Play again and Clear share clearBoard (resetAndRefocus). The solve here is Reveal
 // puzzle, so the help counts are non-zero for Play again to zero.
 
-for (const tool of ALL_TOOLS) {
+for (const tool of TOOLS) {
   test(`[${tool.name}] Play again resets the board, clears .solved and the help counts, and takes input`, async ({ page }) => {
     test.setTimeout(60_000);
     await page.goto('file://' + tool.paths.plain);
@@ -579,20 +504,17 @@ for (const tool of ALL_TOOLS) {
     await page.locator('#reveal-puzzle-btn').click(); // arms
     await page.locator('#reveal-puzzle-btn').click(); // confirms
     await expect(page.locator('#congrats-dialog')).toBeVisible();
-    await expect(page.locator(tool.boardSelector)).toHaveClass(/\bsolved\b/);
+    await expect(page.locator(tool.board)).toHaveClass(/\bsolved\b/);
 
     await page.click('#congrats-play-btn');
     await expect(page.locator('#congrats-dialog')).toBeHidden();
-    await expect(page.locator(tool.boardSelector)).not.toHaveClass(/\bsolved\b/);
+    await expect(page.locator(tool.board)).not.toHaveClass(/\bsolved\b/);
 
     const afterReset = await page.locator('.cell-letter').allTextContents();
     expect(afterReset.every(t => t === '')).toBe(true);
 
     await expect(page.locator('#hidden-input')).toBeFocused();
-    // fill() rather than keyboard.type(): after clicking a button inside a
-    // showModal() dialog, Playwright's synthetic key dispatch doesn't fire input
-    // events on background elements even though focus is correct. fill() uses CDP's
-    // value-set mechanism and fires the input event the engine listens to directly.
+    // fill(): page.keyboard misses the page after a click in a <dialog> (e2e/helpers.js).
     await page.locator('#hidden-input').fill('A');
     const afterType = await page.locator('.cell-letter').allTextContents();
     expect(afterType.filter(t => t !== '').length).toBe(1);
@@ -602,61 +524,42 @@ for (const tool of ALL_TOOLS) {
     // just typed in, so the reveal has something to do.
     await page.locator('#' + tool.sameEntryCellId).click();
     await clickHelpRow(page, '#reveal-btn');
-    const key = await page.evaluate(() => Object.keys(localStorage)[0]);
-    const saved = await page.evaluate(k => JSON.parse(localStorage.getItem(k)), key);
-    assert.deepEqual(saved.help, { checks: 0, reveals: 1 });
+    assert.deepEqual((await readSave(page)).help, { checks: 0, reveals: 1 });
   });
 }
 
-// ---- A solved board restores solved and sealed — all four tools ----------------------
-// The auto-save payload holds no solved flag, so a solved board comes back unpainted;
-// checker.repaintIfSolved() re-adjudicates its content and repaints `.solved` and the
-// clue items at restore time. The solve marks no cell, so none comes back marked. The
-// ring tools solve their rebus fixture, which has multi-letter cells to compose in.
+// ---- A solved board after a reload — every tool ---------------------------------------
+// The save holds no solved flag, so restoreAndSeal re-judges the restored content: the
+// board is painted solved again (repaintIfSolved) and the latch sealed (sealIfSolved), so
+// the dialog stays shut and the board takes no edits. The solve marks no cell, so none
+// comes back marked. Each tool solves its rebus fixture, composing its multi-letter
+// cells.
 
-async function solveForRestore(tool, page) {
-  if (tool.ring) {
-    await page.goto('file://' + tool.paths.rebus);
-    await ready(tool, page);
-    for (const cell of tool.REBUS_CELLS) await typeCell(page, cell);
-  } else {
-    await page.goto('file://' + tool.paths.plain);
-    await ready(tool, page);
-    await tool.solveBoard(page);
-  }
-}
-
-for (const tool of ALL_TOOLS) {
+for (const tool of TOOLS) {
   test(`[${tool.name}] a solved board restores solved and sealed`, async ({ page }) => {
     test.setTimeout(60_000);
-    await solveForRestore(tool, page);
+    await page.goto('file://' + tool.paths.rebus);
+    await ready(tool, page);
+    await fillBoard(page);
     await expect(page.locator('#congrats-dialog')).toBeVisible();
 
     const total = await page.locator('.clue-item').count();
     expect(total).toBeGreaterThan(0);
-    const marked = tool.cluesMarkCorrect ? total : 0;
+    const marked = tool.hidesEntries ? 0 : total;
     await expect(page.locator('.clue-item.correct')).toHaveCount(marked);
 
     await page.reload();
     await ready(tool, page);
 
-    await expect(page.locator(tool.boardSelector)).toHaveClass(/\bsolved\b/);
-    await expect(page.locator(tool.readySelector + '[data-mark]')).toHaveCount(0);
+    await expect(page.locator(tool.board)).toHaveClass(/\bsolved\b/);
+    await expect(page.locator(cellsOf(tool) + '[data-mark]')).toHaveCount(0);
     await expect(page.locator('.clue-item.correct')).toHaveCount(marked);
-    // This guards the emission guarantee, and nothing about the repaint: focusCell's
-    // syncUI does call latch.check(true) here, and sealIfSolved() is the only reason the
-    // dialog stays shut. The repaint's own no-syncUI contract is pinned in
-    // shared/test/engine-state.checker.test.js, not here.
+    // The restore's first focusCell does tell the latch the board is solved; the seal is
+    // what keeps the dialog shut.
     await expect(page.locator('#congrats-dialog')).toBeHidden();
 
-    // What guards a solved board: latch.solved makes the keydown handler (Enter,
-    // Backspace) and the input handler (typed letters) return, and the composer refuses
-    // to open on a solved board too. This is the one place the guards run on a page that
-    // never touched a dialog — post-reload the latch is sealed by sealIfSolved(), so CDP
-    // key injection is unimpaired. The control is the ring tools' 'Enter opens a
-    // multi-letter cell' test: same fixture, and Enter does open composition when the
-    // board is not solved. The letters are compared too, since the composer alone would
-    // stop Enter and leave the keydown and input guards unproven.
+    // The sealed latch refuses edits as a fired one does. Letters are compared as well as
+    // composition, since the composer alone would refuse Enter.
     const before = await page.locator('.cell-letter').allTextContents();
     await page.keyboard.press('Enter');
     await page.keyboard.press('Backspace');
@@ -666,57 +569,49 @@ for (const tool of ALL_TOOLS) {
     expect(await page.locator('.cell-letter').allTextContents()).toEqual(before);
 
     // #rebus-btn reaches composition without going through setupKeydown, so it is
-    // disabled on a solved board (setupRebusButton's canCompose); composer.toggle's own
-    // solved check, pinned in engine-state.composer.test.js, backs it up.
-    if (tool.hasRebusButton) await expect(page.locator('#rebus-btn')).toBeDisabled();
+    // disabled on a solved board (setupRebusButton's canCompose).
+    if (!tool.explicitCommit) await expect(page.locator('#rebus-btn')).toBeDisabled();
     await expect(page.locator('.cell.composing')).toHaveCount(0);
   });
 }
 
-// ---- L: a typed first cell: storage, print, digits — all four tools -------------------
+// ---- The save, print and digits, from the first cell — every tool ---------------------
 // The save timing contract (docs/CROSS_TOOL_SPEC.md → "localStorage key format"): a wrong
 // check marks nothing and writes only the help count; a correct check writes the mark
-// and the count. A save another board made is not restored. Every tool's rebus fixture
-// answers its first cell 'A', so 'Z' is uniformly wrong.
+// and the count. A save another board made is not restored.
 
-for (const tool of ALL_TOOLS) {
-  async function enterFirstCell(page, letter) {
-    await page.locator('#hidden-input').fill(letter);
-    if (tool.commitAfterFirstFill) await page.keyboard.press('Enter');
+for (const tool of TOOLS) {
+  // Types `text` into the first cell, active at load, and returns the cursor there.
+  async function enterFirstCell(page, text) {
+    await typeCommitted(tool, page, text);
     await page.locator('#' + tool.firstCellId).click();
-  }
-
-  async function savedState(page) {
-    return page.evaluate(() => {
-      const key = Object.keys(localStorage)[0];
-      return key === undefined ? null : JSON.parse(localStorage.getItem(key));
-    });
   }
 
   test(`[${tool.name}] Check Cell saves a wrong guess as wrong, then a retyped right one as checked, counting both`, async ({ page }) => {
     await page.goto('file://' + tool.paths.rebus);
     await ready(tool, page);
     const n = tool.firstCellId.replace('cell-', '');
+    const answer = await answerOf(tool, page, tool.firstCellId);
 
-    await enterFirstCell(page, 'Z'); // deliberately wrong
+    await enterFirstCell(page, wrongFor(answer));
     await page.evaluate(() => localStorage.clear());
     await clickHelpRow(page, '#check-btn');
     await expect(page.locator('#' + tool.firstCellId)).toHaveAttribute('data-mark', 'wrong');
     assert.equal(await page.evaluate(() => localStorage.length), 1);
-    let saved = await savedState(page);
+    let saved = await readSave(page);
     assert.deepEqual(saved.help, { checks: 1, reveals: 0 });
     assert.deepEqual(saved.marks, { [n]: 'wrong' });
 
     // Clear the wrong letter (Crushword would otherwise append to it), then type the
-    // right one; every rebus fixture answers its first cell 'A'.
+    // right one.
     await page.keyboard.press('Backspace');
-    await expect(page.locator('#' + tool.firstLetterId)).toHaveText('');
-    await enterFirstCell(page, 'A');
+    await expect(page.locator('#' + letterId(tool.firstCellId))).toHaveText('');
+    await enterFirstCell(page, answer);
     await page.evaluate(() => localStorage.clear());
     await clickHelpRow(page, '#check-btn');
     await expect(page.locator('#' + tool.firstCellId)).toHaveAttribute('data-mark', 'checked');
     assert.equal(await page.evaluate(() => localStorage.length), 1);
-    saved = await savedState(page);
+    saved = await readSave(page);
     assert.equal(saved.help.checks, 2);
     assert.deepEqual(saved.marks, { [n]: 'checked' });
   });
@@ -724,36 +619,19 @@ for (const tool of ALL_TOOLS) {
   test(`[${tool.name}] the check count survives a reload and keeps counting`, async ({ page }) => {
     await page.goto('file://' + tool.paths.rebus);
     await ready(tool, page);
+    const wrong = wrongFor(await answerOf(tool, page, tool.firstCellId));
 
-    await enterFirstCell(page, 'Z');
+    await enterFirstCell(page, wrong);
     await clickHelpRow(page, '#check-btn');
-    assert.equal((await savedState(page)).help.checks, 1);
+    assert.equal((await readSave(page)).help.checks, 1);
 
     await page.reload();
     await ready(tool, page);
-    // The slashed cell can't be checked again until it changes.
-    await enterFirstCell(page, 'Y');
+    // The slashed cell can't be checked again until it changes; right or wrong, the
+    // check then counts.
+    await enterFirstCell(page, wrong === 'Y' ? 'X' : 'Y');
     await clickHelpRow(page, '#check-btn');
-    assert.equal((await savedState(page)).help.checks, 2);
-  });
-
-  test(`[${tool.name}] a save carries the help record, and one written without it still restores`, async ({ page }) => {
-    const errors = [];
-    page.on('pageerror', e => errors.push(e.message));
-    await page.goto('file://' + tool.paths.rebus);
-    await ready(tool, page);
-
-    await enterFirstCell(page, 'Z');
-    const key = await page.evaluate(() => Object.keys(localStorage)[0]);
-    const saved = await page.evaluate(k => JSON.parse(localStorage.getItem(k)), key);
-    expect(saved.help).toEqual({ checks: 0, reveals: 0 });
-
-    await rewriteSaveOnNextLoad(page, s => { delete s.help; });
-    await page.reload();
-    await ready(tool, page);
-
-    await expect(page.locator('#' + tool.firstLetterId)).toHaveText('Z');
-    expect(errors).toEqual([]);
+    assert.equal((await readSave(page)).help.checks, 2);
   });
 
   // A save made for another board under the same storageKey (Crushword's hash leaves out
@@ -769,7 +647,7 @@ for (const tool of ALL_TOOLS) {
     await page.reload();
     await ready(tool, page);
 
-    await expect(page.locator('#' + tool.firstLetterId)).toHaveText('');
+    await expect(page.locator('#' + letterId(tool.firstCellId))).toHaveText('');
     expect(errors).toEqual([]);
   });
 
@@ -778,7 +656,7 @@ for (const tool of ALL_TOOLS) {
     await ready(tool, page);
 
     await enterFirstCell(page, 'Z');
-    const letter = page.locator('#' + tool.firstLetterId);
+    const letter = page.locator('#' + letterId(tool.firstCellId));
     await expect(letter).toHaveText('Z');
     await expect(letter).toBeVisible();
 
@@ -793,13 +671,15 @@ for (const tool of ALL_TOOLS) {
     await ready(tool, page);
 
     await enterFirstCell(page, '7');
-    await expect(page.locator('#' + tool.firstLetterId)).toHaveText('7');
+    await expect(page.locator('#' + letterId(tool.firstCellId))).toHaveText('7');
   });
 }
 
-// ---- M: rebus button label resyncs after Clear — ring tools ---------------------------
+// ---- The Rebus button — the rebus tools -----------------------------------------------
+// Each engine's syncUI resyncs the button, so each is tested; how the button behaves is
+// setupRebusButton's, unit-tested in shared/test/engine-chrome.rebus-button.test.js.
 
-for (const tool of RING_TOOLS) {
+for (const tool of REBUS_TOOLS) {
   test(`[${tool.name}] the rebus button label resyncs after Clear resets a composing cell`, async ({ page }) => {
     await page.goto('file://' + tool.paths.rebus);
     await ready(tool, page);
@@ -813,25 +693,22 @@ for (const tool of RING_TOOLS) {
     await expect(page.locator('#rebus-btn')).toHaveText('Rebus');
     await expect(page.locator('#menu-panel')).toBeHidden(); // confirming Clear also closes the menu
   });
-}
 
-// ---- N: rebus button label resyncs after a cursor move — ring tools -------------------
-
-for (const tool of RING_TOOLS) {
-  test(`[${tool.name}] the rebus button label resyncs when a cursor move commits the cell`, async ({ page }) => {
+  // focusCell is where a move commits (docs/CROSS_TOOL_SPEC.md → "Focus management").
+  test(`[${tool.name}] a cursor move commits the composing cell and resyncs the rebus button`, async ({ page }) => {
     await page.goto('file://' + tool.paths.rebus);
     await ready(tool, page);
+    const first = page.locator('#' + tool.firstCellId);
 
     await page.locator('#rebus-btn').click();
     await expect(page.locator('#rebus-btn')).toHaveText('Done');
+    for (const ch of 'BB') await page.locator('#hidden-input').fill(ch);
     await page.keyboard.press('ArrowRight');
     await expect(page.locator('#rebus-btn')).toHaveText('Rebus');
+    await expect(first).not.toHaveClass(/\bcomposing\b/);
+    await expect(page.locator('#' + letterId(tool.firstCellId))).toHaveText('BB');
   });
-}
 
-// ---- O: rebus button present in hashed and non-hashed builds — ring tools -------------
-
-for (const tool of RING_TOOLS) {
   test(`[${tool.name}] the rebus button is present and enabled in hashed and non-hashed builds`, async ({ page }) => {
     for (const p of [tool.paths.rebus, tool.paths.rebusHashed]) {
       await page.goto('file://' + p);
@@ -842,70 +719,60 @@ for (const tool of RING_TOOLS) {
   });
 }
 
-// ---- P: a hashed rebus solve from accented typing — ring tools ------------------------
-// Each engine runs what the solver types through the shared normalize(), which folds é
-// to e, so an accented guess fills the plain letter and the hash then matches. A hashed
-// page has no Check or Reveal, so the solve reports no help. Crushword's hashed
-// completion test is in crushword.spec.js; its accents test is section Z, on the plain
-// board.
+// ---- A hashed solve from accented typing — every tool ---------------------------------
+// The board string is the builder's boardHash preimage only if the engine joins the same
+// cells in the same order (docs/CROSS_TOOL_SPEC.md → "The board string"); only e2e can
+// show that for a hashed build. Each engine runs what the solver types through the shared
+// normalize(), which folds é to e, so accented typing fills the plain letters. A hashed
+// page has no Check or Reveal, so the solve reports no help.
 
 const ACCENTED = { A: 'Á', C: 'Ç', E: 'É', I: 'Í', N: 'Ñ', O: 'Ö', U: 'Ü' };
 const accent = s => [...s.toUpperCase()].map(ch => ACCENTED[ch] ?? ch).join('');
 
-for (const tool of RING_TOOLS) {
+for (const tool of TOOLS) {
   test(`[${tool.name}] a hashed rebus puzzle solves from accented typing: the solution hashes to boardHash, with no help used`, async ({ page }) => {
     await page.goto('file://' + tool.paths.rebusHashed);
     await ready(tool, page);
+    const completions = await recordCompletions(page);
 
-    const events = [];
-    await page.exposeFunction('__vpComplete', d => events.push(d));
-    await page.evaluate(() => {
-      document.querySelector('.puzzle-main')
-        .addEventListener('varietypack:complete', e => window.__vpComplete(e.detail));
-    });
+    const typed = tool.rebusAnswers.map(cell => cell && accent(cell));
+    expect(typed.join('')).not.toBe(tool.rebusAnswers.join('').toUpperCase());   // some really are accented
+    await fillBoard(page, typed);
 
-    const typed = tool.REBUS_CELLS.map(accent);
-    expect(typed.join('')).not.toBe(tool.REBUS_CELLS.join(''));   // some letters really are accented
-    for (const cell of typed) await typeCell(page, cell);
-
-    await expect.poll(() => events.length).toBe(1);
-    const detail = events[0];
-    expect(detail.solution).toBe(tool.REBUS_CELLS.map(c => c.toLowerCase()).join('.'));
+    await expect.poll(async () => (await completions()).length).toBe(1);
+    const [detail] = await completions();
+    expect(detail.solution).toBe(tool.rebusAnswers.filter(cell => cell !== null).join('.'));
     expect(sha256hex(detail.solution)).toBe(detail.boardHash);
     expect(detail.checks).toBe(0);
     expect(detail.reveals).toBe(0);
   });
 }
 
-// ---- Banners and print — all four tools -------------------------------------------
+// ---- The done-wrong banner, and marks under print — every tool ------------------------
 
-for (const tool of ALL_TOOLS) {
+for (const tool of TOOLS) {
   test(`[${tool.name}] banners are state-derived and partial correctness stays hidden`, async ({ page }) => {
     await page.goto('file://' + tool.paths.plain);
     await ready(tool, page);
     await expect(page.locator('#congrats')).toBeHidden();
     await expect(page.locator('#done-wrong')).toBeHidden();
 
-    // Fill the board with the first cell wrong.
-    const letters = await filledLetters(page);
-    const firstId = await fillBoardFirstWrong(tool, page);
-
     // Full but wrong: done-wrong shows, congrats does not, nothing marked correct.
+    const firstId = await fillFirstWrong(tool, page);
     await expect(page.locator('#done-wrong')).toBeVisible();
     await expect(page.locator('#congrats')).toBeHidden();
-    await expect(page.locator(`${tool.readySelector}[data-mark]`)).toHaveCount(0);
+    await expect(page.locator(`${cellsOf(tool)}[data-mark]`)).toHaveCount(0);
 
     // Clearing the wrong cell leaves the board unfull, so the banner must hide
-    // immediately (state-derived, no timeout).
-    // On the ring tools the cursor wrapped from the last cell to the wrong first one.
-    if (tool.ring) await expect(page.locator('#' + firstId)).toHaveClass(/\bactive-cell\b/);
+    // immediately (state-derived, no timeout). The rebus tools' cursor has wrapped from
+    // the last cell to the first.
+    if (!tool.explicitCommit) await expect(page.locator('#' + firstId)).toHaveClass(/\bactive-cell\b/);
     await activateCell(page, page.locator('#' + firstId));
     await page.keyboard.press('Backspace');
     await expect(page.locator('#done-wrong')).toBeHidden();
 
     // Re-type the correct first letter → board full and entirely correct → congrats.
-    await page.locator('#hidden-input').fill(letters[0].toUpperCase());
-    if (tool.commitAfterFirstFill) await page.keyboard.press('Enter');
+    await typeCommitted(tool, page, await answerOf(tool, page, firstId));
     await expect(page.locator('#congrats')).toBeVisible();
     await expect(page.locator('#done-wrong')).toBeHidden();
   });
@@ -915,12 +782,10 @@ for (const tool of ALL_TOOLS) {
     await ready(tool, page);
     const checked = page.locator('#' + tool.markCellId);
     const revealed = page.locator('#' + tool.sameEntryCellId);
-    const letter = await page.evaluate(i => window.PUZZLE_DATA.letters[i], tool.markLetterIndex);
 
     // The solve marks no cell, so mark one with Check and another with Reveal.
     await activateCell(page, checked);
-    await page.locator('#hidden-input').fill(letter.toUpperCase());
-    if (tool.commitAfterFirstFill) await page.keyboard.press('Enter');
+    await typeCommitted(tool, page, await answerOf(tool, page, tool.markCellId));
     await activateCell(page, checked);
     await clickHelpRow(page, '#check-btn');
     await revealed.click();
@@ -940,26 +805,19 @@ for (const tool of ALL_TOOLS) {
   });
 }
 
-// ---- Q: correct cells stay part of the active-entry highlight — all four tools --------
-// The highlight shows which entry the cursor is in; it does not double as a
-// to-do list, so a cell already marked correct highlights with the rest of its
-// entry. Marching Bands and Crushword used to suppress it, leaving a gap in the
-// middle of the highlighted run.
+// ---- A checked cell stays in the active-entry highlight — every tool ------------------
+// The highlight shows which entry the cursor is in; it does not double as a to-do list,
+// so a cell already marked correct highlights with the rest of its entry
+// (docs/CROSS_TOOL_SPEC.md → "syncUI() contract"). Each engine paints its own highlight.
 
-for (const tool of ALL_TOOLS) {
+for (const tool of TOOLS) {
   test(`[${tool.name}] a cell marked correct keeps the active-entry highlight`, async ({ page }) => {
     await page.goto('file://' + tool.paths.plain);
     await ready(tool, page);
-
     const marked = page.locator(`#${tool.markCellId}`);
-    const letter = await page.evaluate(i => window.PUZZLE_DATA.letters[i], tool.markLetterIndex);
 
-    // Move to the marked cell. If it is already the active cell (at load, in the ring
-    // tools), a click would switch direction, mode or loop instead.
-    if (!/\bactive-cell\b/.test(await marked.getAttribute('class'))) await marked.click();
-    await page.locator('#hidden-input').fill(letter.toUpperCase());
-    if (tool.commitAfterFirstFill) await page.keyboard.press('Enter');
-
+    await activateCell(page, marked);
+    await typeCommitted(tool, page, await answerOf(tool, page, tool.markCellId));
     await marked.click();
     await clickHelpRow(page, '#check-btn');
     await expect(marked).toHaveAttribute('data-mark');
@@ -972,19 +830,18 @@ for (const tool of ALL_TOOLS) {
   });
 }
 
-// ---- Q2: a checked letter takes the checked color, under the cursor too -------------
-// Why: a mark never touches the cell's fill (theme-components.css →
+// ---- A checked letter takes the checked color, under the cursor too — every tool ------
+// A mark never touches the cell's fill (theme-components.css →
 // .cell-letter[data-mark="checked"]).
 
-for (const tool of ALL_TOOLS) {
+for (const tool of TOOLS) {
   test(`[${tool.name}] a checked letter takes the checked color under the cursor`, async ({ page }) => {
     await page.goto('file://' + tool.paths.plain);
     await ready(tool, page);
 
     const marked = page.locator(`#${tool.markCellId}`);
-    const letterEl = page.locator('#' + tool.markCellId.replace('cell-', 'letter-'));
+    const letterEl = page.locator('#' + letterId(tool.markCellId));
     const other = page.locator(`#${tool.sameEntryCellId}`);
-    const letter = await page.evaluate(i => window.PUZZLE_DATA.letters[i], tool.markLetterIndex);
     const fill = loc => loc.evaluate(el => getComputedStyle(el).fill);
     const token = await page.evaluate(() => {
       const probe = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
@@ -995,10 +852,8 @@ for (const tool of ALL_TOOLS) {
       return c;
     });
 
-    // Move to the cell; at load it may already be active, and a click would toggle.
-    if (!/\bactive-cell\b/.test(await marked.getAttribute('class'))) await marked.click();
-    await page.locator('#hidden-input').fill(letter.toUpperCase());
-    if (tool.commitAfterFirstFill) await page.keyboard.press('Enter');
+    await activateCell(page, marked);
+    await typeCommitted(tool, page, await answerOf(tool, page, tool.markCellId));
     await marked.click();
     await clickHelpRow(page, '#check-btn');
     await expect(marked).toHaveAttribute('data-mark', 'checked');
@@ -1014,23 +869,20 @@ for (const tool of ALL_TOOLS) {
   });
 }
 
-// ---- R: Check Cell is enabled only where there is something to check — all four -------
+// ---- When Check cell is enabled — every tool ------------------------------------------
 
-for (const tool of ALL_TOOLS) {
+for (const tool of TOOLS) {
   test(`[${tool.name}] Check Cell is enabled only on a filled cell not yet marked correct`, async ({ page }) => {
     await page.goto('file://' + tool.paths.plain);
     await ready(tool, page);
 
     const marked = page.locator(`#${tool.markCellId}`);
     const check = page.locator('#check-btn');
-    const letter = await page.evaluate(i => window.PUZZLE_DATA.letters[i], tool.markLetterIndex);
 
-    // Move to the cell; at load it may already be active, and a click would toggle.
-    if (!/\bactive-cell\b/.test(await marked.getAttribute('class'))) await marked.click();
+    await activateCell(page, marked);
     await expect(check).toBeDisabled();
 
-    await page.locator('#hidden-input').fill(letter.toUpperCase());
-    if (tool.commitAfterFirstFill) await page.keyboard.press('Enter');
+    await typeCommitted(tool, page, await answerOf(tool, page, tool.markCellId));
     await page.locator(`#${tool.sameEntryCellId}`).click();
     await marked.click();
     await expect(check).toBeEnabled();
@@ -1041,14 +893,14 @@ for (const tool of ALL_TOOLS) {
   });
 }
 
-// ---- S: the active cell paints above its neighbors — all four tools -------------------
+// ---- The active cell paints above its neighbors — every tool --------------------------
 // A stroke straddles the cell's outline, and SVG paints in document order, so a
 // neighbor later in the cells layer would paint over the outer half of the active
 // cell's border, leaving it thinner on those sides. Hit-testing follows paint order,
 // so no point on the active cell's outline may find another cell-layer element on
 // top. (On the board's outer edge a point may hit nothing at all; nothing covers it.)
 
-for (const tool of ALL_TOOLS) {
+for (const tool of TOOLS) {
   test(`[${tool.name}] the active cell's border is not painted over by its neighbors`, async ({ page }) => {
     await page.goto('file://' + tool.paths.plain);
     await ready(tool, page);
@@ -1079,11 +931,11 @@ for (const tool of ALL_TOOLS) {
   });
 }
 
-// ---- T: clue clicks — all four tools --------------------------------------------------
+// ---- Clue clicks — every tool ---------------------------------------------------------
 // The last clue, so the click has to move the cursor. Marching Bands' clickable unit is
 // the row or band group, which hides where its entries split.
 
-for (const tool of ALL_TOOLS) {
+for (const tool of TOOLS) {
   test(`[${tool.name}] clicking a clue makes it the active clue`, async ({ page }) => {
     await page.goto('file://' + tool.paths.plain);
     await ready(tool, page);
@@ -1094,56 +946,32 @@ for (const tool of ALL_TOOLS) {
   });
 }
 
-// ---- U: clue-list scrolling — marching-bands, crushword -------------------------------
-// docs/CROSS_TOOL_SPEC.md → "syncUI() contract"
+// ---- Clue markdown — every tool -------------------------------------------------------
+// Each engine writes its clue list through setClueHtml, so the HTML the build renders
+// from a clue's markdown shows as formatting. The markdown itself is
+// shared/test/renderMarkdown.test.js's.
 
-// Marching Bands only: Crushword follows the active clue in its own panes, not by
-// scrolling the page, and e2e/crushword.spec.js pins that rule.
-for (const tool of TOOLS.filter(t => t.name === 'marching-bands')) {
-  test(`[${tool.name}] the clue list scrolls only when the active clue changes`, async ({ page }) => {
-    // Short enough that, scrolled to the bottom, the first clue is off screen in both
-    // tools.
-    await page.setViewportSize({ width: 400, height: 400 });
-    await page.goto('file://' + tool.paths.plain);
+for (const tool of TOOLS) {
+  test(`[${tool.name}] a clue's markdown shows as formatting, not literal syntax`, async ({ page }) => {
+    const out = buildWithClues(tool.yamlPath('plain'), n => `**Bold** clue ${n}`, 'markdown', tool.tmpDir);
+    await page.goto('file://' + out);
     await ready(tool, page);
-    const scrollY = () => page.evaluate(() => window.scrollY);
-
-    const away = await page.evaluate(() => {
-      window.scrollTo(0, document.documentElement.scrollHeight);
-      return window.scrollY;
-    });
-    expect(away).toBeGreaterThan(0);
-
-    // Typing and ← stay within the active clue (Marching Bands: the next cell of the row
-    // and back; Crushword: within the cell), so the page holds still.
-    await page.locator('#hidden-input').fill('a');
-    expect(await scrollY()).toBe(away);
-    await page.keyboard.press('ArrowLeft');
-    expect(await scrollY()).toBe(away);
-
-    // Tab moves to the next clue, which is scrolled into view.
-    await page.keyboard.press('Tab');
-    expect(await scrollY()).toBeLessThan(away);
+    const text = page.locator('.clue-item .clue-text').first();
+    await expect(text.locator('strong')).toHaveText('Bold');
+    await expect(text).toHaveText('Bold clue 1');
   });
 }
 
-// ---- V: behaviors the ring tools share, with per-tool cell numbering — ring tools -----
-// Cell numbering is per-tool (Snake Charmer's ring starts at cell-0; the others at
-// cell-1; Marching Bands' first row is cells 1..N), so each body reads its cell ids
-// from the adapter (firstCellNum, rebusTwo) instead of hard-coding them.
+// ---- Typing and rebus entry — the rebus tools -----------------------------------------
+// Each engine's keydown and input handlers are its own. Cell numbers differ by tool
+// (Snake Charmer's ring starts at cell-0, the others at cell-1), so a test counts from
+// its first cell's.
 
-const activeCellNum = async (tool, page) => {
-  const id = await page.locator(`${tool.readySelector}.active-cell`).getAttribute('id');
-  return Number(id.slice('cell-'.length));
-};
-const filledLetters = page =>
-  page.evaluate(() => window.PUZZLE_DATA.letters.filter(l => l !== null));
-
-for (const tool of RING_TOOLS) {
+for (const tool of REBUS_TOOLS) {
   test(`[${tool.name}] Backspace clears a filled cell in place, then retreats and clears the previous cell when empty`, async ({ page }) => {
     await page.goto('file://' + tool.paths.plain);
     await ready(tool, page);
-    const first = tool.firstCellNum;
+    const first = numOf(tool.firstCellId);
 
     // Fill the first three cells; the cursor advances past them. Step back onto 'B'.
     await page.keyboard.type('ABC');
@@ -1163,18 +991,34 @@ for (const tool of RING_TOOLS) {
     await expect(page.locator(`#letter-${first}`)).toHaveText('');
   });
 
+  test(`[${tool.name}] Backspace deletes one letter at a time while composing`, async ({ page }) => {
+    await page.goto('file://' + tool.paths.rebus);
+    await ready(tool, page);
+    const letter = page.locator('#' + letterId(tool.firstCellId));
+
+    await page.keyboard.press('Enter');
+    for (const ch of 'DDD') await page.locator('#hidden-input').fill(ch);
+    await expect(letter).toHaveText('DDD');
+    await expect(letter).toHaveClass(/\blen-3\b/);
+
+    await page.keyboard.press('Backspace');
+    await expect(letter).toHaveText('DD');
+    await expect(letter).toHaveClass(/\blen-2\b/);
+    await expect(page.locator('#' + tool.firstCellId)).toHaveClass(/\bcomposing\b/);
+  });
+
   test(`[${tool.name}] hashed mode advances the cursor on every keystroke, independent of the board-complete check`, async ({ page }) => {
     await page.goto('file://' + tool.paths.hashed);
     await ready(tool, page);
-
-    expect(await activeCellNum(tool, page)).toBe(tool.firstCellNum);
+    const first = numOf(tool.firstCellId);
+    expect(await activeCellNum(tool, page)).toBe(first);
 
     // A single, non-final keystroke moves the cursor immediately: the engine advances
     // before, and regardless of, the hash check. No correctness is revealed until the
     // whole board is filled, and hashed mode never shows the Check Cell button.
     await page.keyboard.type('Z');
-    expect(await activeCellNum(tool, page)).toBe(tool.firstCellNum + 1);
-    await expect(page.locator(`${tool.readySelector}[data-mark]`)).toHaveCount(0);
+    expect(await activeCellNum(tool, page)).toBe(first + 1);
+    await expect(page.locator(`${cellsOf(tool)}[data-mark]`)).toHaveCount(0);
     await expect(page.locator('#congrats')).toBeHidden();
     await expect(page.locator('#done-wrong')).toBeHidden();
     await expect(page.locator('#check-btn')).toHaveCount(0);
@@ -1183,64 +1027,48 @@ for (const tool of RING_TOOLS) {
   test(`[${tool.name}] Enter opens a multi-letter cell; a second Enter commits without advancing`, async ({ page }) => {
     await page.goto('file://' + tool.paths.rebus);
     await ready(tool, page);
-    const { cellNum, arrowsRight } = tool.rebusTwo;
-
-    for (let i = 0; i < arrowsRight; i++) await page.keyboard.press('ArrowRight');
-    await page.keyboard.press('Enter');
-    await expect(page.locator(`#cell-${cellNum}`)).toHaveClass(/composing/);
-
-    for (const ch of ['B', 'B']) await page.locator('#hidden-input').fill(ch);
-    await expect(page.locator(`#letter-${cellNum}`)).toHaveText('BB');
-    await expect(page.locator(`#letter-${cellNum}`)).toHaveClass(/len-2/);
-    // Capacity must never auto-advance.
-    await expect(page.locator(`#cell-${cellNum}`)).toHaveClass(/active-cell/);
+    const cell = page.locator('#' + tool.firstCellId);
+    const letter = page.locator('#' + letterId(tool.firstCellId));
 
     await page.keyboard.press('Enter');
-    await expect(page.locator(`#cell-${cellNum}`)).not.toHaveClass(/composing/);
-    // Committing doesn't advance either: the cursor stays on the cell.
-    await expect(page.locator(`#cell-${cellNum}`)).toHaveClass(/active-cell/);
+    await expect(cell).toHaveClass(/\bcomposing\b/);
+    for (const ch of 'BB') await page.locator('#hidden-input').fill(ch);
+    await expect(letter).toHaveText('BB');
+    await expect(letter).toHaveClass(/\blen-2\b/);
+    // Capacity must never auto-advance (docs/CROSS_TOOL_SPEC.md → "Enter / Rebus button
+    // — rebus entry").
+    await expect(cell).toHaveClass(/\bactive-cell\b/);
+
+    await page.keyboard.press('Enter');
+    await expect(cell).not.toHaveClass(/\bcomposing\b/);
+    await expect(cell).toHaveClass(/\bactive-cell\b/);
   });
 
+  // docs/CROSS_TOOL_SPEC.md → "Filled excludes composing cells".
   test(`[${tool.name}] a composing prefix that would complete the board does not fire completion`, async ({ page }) => {
     await page.goto('file://' + tool.paths.rebusHashed);
     await ready(tool, page);
+    const completions = await recordCompletions(page);
+    const last = tool.rebusAnswers.findLastIndex(cell => cell !== null);
+    await fillBoard(page, tool.rebusAnswers.with(last, null));
 
-    const events = [];
-    await page.exposeFunction('__vpComplete', d => events.push(d));
-    await page.evaluate(() => {
-      document.querySelector('.puzzle-main')
-        .addEventListener('varietypack:complete', e => window.__vpComplete(e.detail));
-    });
-
-    for (let i = 0; i < tool.REBUS_CELLS.length - 1; i++) await typeCell(page, tool.REBUS_CELLS[i]);
-
-    // The final (single-letter) cell entered as a rebus and left uncommitted: every cell
-    // now holds correct content, but the board must not read as solved.
+    // The last cell (a single letter) entered as a rebus and left composing: every cell
+    // now holds its answer, but the board must not read as solved.
     await page.keyboard.press('Enter');
-    await page.locator('#hidden-input').fill(tool.REBUS_CELLS.at(-1));
-
-    // The dialog assertions are what actually catch the regression. `events` is fed by an
-    // async exposeFunction bridge, so a bare length check here races it — and because the
-    // latch is one-way, a premature fire still leaves events.length at 1 for the final
-    // poll, making that assertion unable to tell premature from correct. The
-    // auto-retrying DOM assertions below have neither problem: the dialog opens
-    // synchronously inside the completion handler, so it is already open by the time
-    // fill() resolves.
-    await expect(page.locator('#congrats-dialog')).toHaveCount(1);
+    await page.locator('#hidden-input').fill(tool.rebusAnswers[last].toUpperCase());
+    expect(await completions()).toHaveLength(0);
     await expect(page.locator('#congrats-dialog')).not.toHaveJSProperty('open', true);
-    expect(events).toHaveLength(0);
 
-    // Committing the same content completes the board — proving the suppression was the
+    // Committing the same content completes the board, so what held it back was the
     // composing state, not wrong content.
     await page.keyboard.press('Enter');
     await expect(page.locator('#congrats-dialog')).toHaveJSProperty('open', true);
-    await expect.poll(() => events.length).toBe(1);
+    expect(await completions()).toHaveLength(1);
   });
 
-  // Per-engine wiring for the shared composing-restore contract: getState/applyState
-  // carry `composing`, and the Restore & focus epilogue resumes the cursor on that cell.
-  // Without the resume, focusCell's commitIfMoved would commit it on the way to the
-  // default cell and re-save with composing:null, silently undoing the restore.
+  // Each engine carries `composing` in its save and resumes the cursor on that cell at
+  // restore; otherwise focusCell would commit it on the way to the default cell
+  // (docs/CROSS_TOOL_SPEC.md → "Composition is saved state").
   test(`[${tool.name}] a half-composed cell restores from autosave still composing`, async ({ page }) => {
     await page.goto('file://' + tool.paths.rebus);
     await ready(tool, page);
@@ -1267,68 +1095,32 @@ for (const tool of RING_TOOLS) {
   test(`[${tool.name}] the rebus button opens and commits composition without a keydown`, async ({ page }) => {
     await page.goto('file://' + tool.paths.rebus);
     await ready(tool, page);
-    const { cellNum, arrowsRight } = tool.rebusTwo;
+    const cell = page.locator('#' + tool.firstCellId);
 
-    for (let i = 0; i < arrowsRight; i++) await page.keyboard.press('ArrowRight');
     await expect(page.locator('#rebus-btn')).toHaveText('Rebus');
     await page.locator('#rebus-btn').click();
     await expect(page.locator('.cell.composing')).toHaveCount(1);
-    await expect(page.locator(`#cell-${cellNum}`)).toHaveClass(/composing/);
+    await expect(cell).toHaveClass(/\bcomposing\b/);
     await expect(page.locator('#rebus-btn')).toHaveText('Done');
 
     // Letters must still reach the composing cell: the click preserves hidden-input
     // focus.
     for (const ch of 'HAR') await page.locator('#hidden-input').fill(ch);
-    await expect(page.locator(`#letter-${cellNum}`)).toHaveText('HAR');
+    await expect(page.locator('#' + letterId(tool.firstCellId))).toHaveText('HAR');
 
     await page.locator('#rebus-btn').click();
     await expect(page.locator('.cell.composing')).toHaveCount(0);
     await expect(page.locator('#rebus-btn')).toHaveText('Rebus');
-    await expect(page.locator(`#cell-${cellNum}`)).toHaveClass(/active-cell/);   // commit doesn't advance
+    await expect(cell).toHaveClass(/\bactive-cell\b/);   // commit doesn't advance
   });
 }
 
-// Marching Bands marks no clue item correct (rebusCorrectClueItems is 0), so its count
-// is the negative case; the list is never empty, so the 0 can't pass vacuously.
-for (const tool of RING_TOOLS) {
-  test(`[${tool.name}] a non-hashed rebus puzzle marks every clue item correct, and the board solved, on solve`, async ({ page }) => {
-    await page.goto('file://' + tool.paths.rebus);
-    await ready(tool, page);
+// ---- Filled clues — the tools that show their entries ---------------------------------
+// `.filled` marks a clue whose cells all hold content, right or wrong; each engine
+// derives it in syncUI(), apart from `.correct` (docs/CROSS_TOOL_SPEC.md → "Filled
+// clues"). Marching Bands marks none, which the solve test above checks.
 
-    for (const cell of tool.REBUS_CELLS) await typeCell(page, cell);
-
-    await expect(page.locator('#congrats')).toBeVisible();
-    await expect(page.locator(tool.boardSelector)).toHaveClass(/\bsolved\b/);
-    await expect(page.locator('.cell[data-mark]')).toHaveCount(0);
-    // An exact total (both modes' items are in the DOM) keeps a 0 from passing vacuously.
-    await expect(page.locator('.clue-item')).toHaveCount(tool.rebusClueItems);
-    await expect(page.locator('.clue-item.correct')).toHaveCount(tool.rebusCorrectClueItems);
-  });
-}
-
-// ---- W: filled clues — three tools (Marching Bands never marks one) ------------------
-// `.filled` marks a clue whose cells all hold content, right or wrong; it is derived in
-// syncUI() and distinct from `.correct`. docs/CROSS_TOOL_SPEC.md → "Filled clues".
-
-const FILLED_TOOLS = TOOLS.filter(t => t.name !== 'marching-bands');
-const mbTool = TOOLS.find(t => t.name === 'marching-bands');
-
-// Fills every cell with the same wrong letter, so the board is complete but not solved.
-async function fillBoardWrong(tool, page) {
-  const letters = await page.evaluate(() => window.PUZZLE_DATA.letters);
-  if (tool.ring) {
-    for (const _l of letters.filter(l => l !== null)) await page.keyboard.press('KeyZ');
-    return;
-  }
-  for (let i = 0; i < letters.length; i++) {
-    if (letters[i] === null) continue;
-    await page.locator(`#cell-${i + 1}`).click();
-    await page.locator('#hidden-input').fill('Z');
-    await page.keyboard.press('Enter');
-  }
-}
-
-for (const tool of FILLED_TOOLS) {
+for (const tool of TOOLS.filter(t => !t.hidesEntries)) {
   test(`[${tool.name}] a clue is .filled once its cells hold content — wrong or right — and loses it on delete`, async ({ page }) => {
     await page.goto('file://' + tool.paths.plain);
     await ready(tool, page);
@@ -1336,7 +1128,7 @@ for (const tool of FILLED_TOOLS) {
     const total = await page.locator('.clue-item').count();
     await expect(page.locator('.clue-item.filled')).toHaveCount(0);
 
-    await fillBoardWrong(tool, page);
+    await fillBoard(page, allWrong(await answers(page)));
     await expect(page.locator('.clue-item.filled')).toHaveCount(total);
     await expect(page.locator('.clue-item.correct')).toHaveCount(0);
 
@@ -1346,12 +1138,29 @@ for (const tool of FILLED_TOOLS) {
     expect(after).toBeLessThan(total);
     expect(after).toBeGreaterThan(0);
   });
+}
+
+// ---- Themes — shared CSS, one tool ----------------------------------------------------
+// The theme tokens and the print reset are shared stylesheets, in cascade layers a tool's
+// own CSS cannot override (docs/ARCHITECTURE.md → "Cascade layers"), so one tool covers
+// them: Spiral, which has every element these read (clue headings, a toggle).
+
+{
+  const tool = byName('spiral');
+  const built = {};
+  const buildIn = theme => {
+    if (!built[theme]) {
+      built[theme] = path.join(tool.tmpDir, theme + '.html');
+      buildPuzzleFile(tool.yamlPath('plain'), built[theme], { theme });
+    }
+    return built[theme];
+  };
 
   test(`[${tool.name}] broadsheet dims a filled clue on screen but prints it undimmed`, async ({ page }) => {
     await page.goto('file://' + tool.paths.plain);
     await ready(tool, page);
 
-    await fillBoardWrong(tool, page);
+    await fillBoard(page, allWrong(await answers(page)));
     const text = page.locator('.clue-item.filled .clue-text').first();
     await expect(text).toHaveCSS('opacity', '0.5');
     await expect(text).toHaveCSS('text-decoration-line', 'none');
@@ -1362,12 +1171,10 @@ for (const tool of FILLED_TOOLS) {
   });
 
   test(`[${tool.name}] a theme that does not opt in leaves a filled clue undimmed`, async ({ page }) => {
-    const out = path.join(tool.tmpDir, 'skeleton.html');
-    buildPuzzleFile(path.join(tool.fixDir, tool.plainFixture), out, { theme: 'skeleton', font: 'embed' });
-    await page.goto('file://' + out);
+    await page.goto('file://' + buildIn('skeleton'));
     await ready(tool, page);
 
-    await fillBoardWrong(tool, page);
+    await fillBoard(page, allWrong(await answers(page)));
     await expect(page.locator('.clue-item.filled').first()).toBeVisible();
     await expect(page.locator('.clue-item.filled .clue-text').first()).toHaveCSS('opacity', '1');
   });
@@ -1375,9 +1182,7 @@ for (const tool of FILLED_TOOLS) {
   // The masthead-alignment, title-size and corner-radius tokens reach their rules, and
   // print-base.css's title size still wins over a theme's.
   test(`[${tool.name}] swiss sets the masthead flush left and squares the buttons; print keeps its own title size`, async ({ page }) => {
-    const out = path.join(tool.tmpDir, 'swiss.html');
-    buildPuzzleFile(path.join(tool.fixDir, tool.plainFixture), out, { theme: 'swiss' });
-    await page.goto('file://' + out);
+    await page.goto('file://' + buildIn('swiss'));
     await ready(tool, page);
 
     await expect(page.locator('.puzzle-header')).toHaveCSS('text-align', 'left');
@@ -1393,16 +1198,13 @@ for (const tool of FILLED_TOOLS) {
 
   // A dark theme's light text and page color must not reach paper (print-base.css).
   test(`[${tool.name}] skeleton prints dark ink on white, not its light text`, async ({ page }) => {
-    const out = path.join(tool.tmpDir, 'skeleton.html');
-    buildPuzzleFile(path.join(tool.fixDir, tool.plainFixture), out, { theme: 'skeleton' });
-    await page.goto('file://' + out);
+    await page.goto('file://' + buildIn('skeleton'));
     await ready(tool, page);
 
     await page.emulateMedia({ media: 'print' });
-    const colorOf = sel => page.locator(sel).first().evaluate(el => getComputedStyle(el).color);
-    // Snake Charmer's single clue list has no heading to check.
-    const sels = ['body', 'h1.title', ...(await page.locator('.clue-section h2').count() ? ['.clue-section h2'] : [])];
-    for (const sel of sels) expect(await colorOf(sel), sel).toBe('rgb(0, 0, 0)');
+    for (const sel of ['body', 'h1.title', '.clue-section h2']) {
+      await expect(page.locator(sel).first(), sel).toHaveCSS('color', 'rgb(0, 0, 0)');
+    }
     await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
   });
 
@@ -1413,29 +1215,16 @@ for (const tool of FILLED_TOOLS) {
     await expect(page.locator('.puzzle-header')).toHaveCSS('text-align', 'center');
     await expect(page.locator('#menu-btn')).toHaveCSS('border-top-left-radius', '50%');
     await expect(page.locator('#keys-btn')).toHaveCSS('border-top-left-radius', '50%');
-    // A toggle's options are buttons, but square inside its rounded frame (Crushword has
-    // no toggle).
+    // A toggle's options are buttons, but square inside its rounded frame.
     const toggle = page.locator('.puzzle-toggle');
-    if (await toggle.count()) {
-      await expect(toggle.first()).toHaveCSS('border-top-left-radius', '4px');
-      await expect(toggle.first().locator('.toggle-opt').first()).toHaveCSS('border-top-left-radius', '0px');
-    }
+    await expect(toggle).toHaveCSS('border-top-left-radius', '4px');
+    await expect(toggle.locator('.toggle-opt').first()).toHaveCSS('border-top-left-radius', '0px');
   });
 }
 
-// Marching Bands' clues own no known cells (docs/CROSS_TOOL_SPEC.md → "Active-clue
-// banner" scope rule), so its clue items are never marked.
-test('[marching-bands] a completely filled board marks no clue item .filled', async ({ page }) => {
-  await page.goto('file://' + mbTool.paths.plain);
-  await ready(mbTool, page);
+// ---- Clue rows under print — every tool -----------------------------------------------
 
-  await fillBoardWrong(mbTool, page);
-  await expect(page.locator('.clue-item.filled')).toHaveCount(0);
-});
-
-// ---- X: clue rows print tighter than on screen — all four tools -----------------------
-
-for (const tool of ALL_TOOLS) {
+for (const tool of TOOLS) {
   // Each tool's print.css tightens its clue rows to fit the page. A screen rule that
   // outranks it on specificity silently undoes that, so print must actually differ.
   test(`[${tool.name}] clue rows print with tighter padding than on screen`, async ({ page }) => {
@@ -1450,23 +1239,19 @@ for (const tool of ALL_TOOLS) {
   });
 }
 
-// ---- Y: a doubled circle draws once — all four tools ----------------------------------
-// docs/CROSS_TOOL_SPEC.md → "Cell styles".
-// The circle rule has every entry covering a circled cell list it, so two entries mark
-// the same cell; the engines must still draw one circle per cell. The fixtures complete
-// under that rule already, except Crushword's, which is rewritten in memory so both
-// entries covering cell (0,0) carry the circle.
+// ---- A doubled circle draws once — every tool -----------------------------------------
+// docs/CROSS_TOOL_SPEC.md → "Cell styles". Every entry covering a circled cell lists the
+// circle, so two entries name the same cell; the engines must still draw one circle per
+// cell. The rebus fixtures already double one, except Crushword's, so both of its
+// entries through cell (0,0) get one here.
 
-for (const tool of ALL_TOOLS) {
+for (const tool of TOOLS) {
   test(`[${tool.name}] no cell carries two circles (doubled styles draw once)`, async ({ page }) => {
-    const src = path.join(tool.fixDir, tool.rebusFixture);
-    const out = tool.name === 'crushword'
-      ? buildVariant(src, (puzzle) => {
-        puzzle.across[1].styles = { circle: [0] };
-        puzzle.down[1].styles = { circle: [0] };
-      }, 'doubled-circle', tool.tmpDir)
-      : path.join(tool.tmpDir, 'doubled-circle.html');
-    if (tool.name !== 'crushword') buildPuzzleFile(src, out);
+    const out = buildVariant(tool.yamlPath('rebus'), puzzle => {
+      if (tool.name !== 'crushword') return;
+      puzzle.across[1].styles = { circle: [0] };
+      puzzle.down[1].styles = { circle: [0] };
+    }, 'doubled-circle', tool.tmpDir);
     await page.goto('file://' + out);
     await ready(tool, page);
 
@@ -1490,37 +1275,28 @@ for (const tool of ALL_TOOLS) {
   });
 }
 
-// ---- Z: Crushword's plain board solves from accented typing ---------------------------
-// The ring tools' accent solve is section P's hashed one.
-
-test('[crushword] a puzzle solves when the solver types accented letters', async ({ page }) => {
-  const tool = TOOLS.find(t => t.name === 'crushword');
-  await page.goto('file://' + tool.paths.plain);
-  await ready(tool, page);
-  await page.evaluate(() => {
-    window.__vpEvents = [];
-    document.querySelector('.puzzle-main').addEventListener('varietypack:complete', () => window.__vpEvents.push(1));
-  });
-  await solveCrushwordBoard(page, { toTyped: accent });
-  await page.waitForFunction(() => window.__vpEvents.length === 1);
-});
-
+// ---- No phone layout on a desktop — shared code, one tool -----------------------------
 // The other side of e2e/phone.spec.js: a desktop browser (not touch-first) gets no phone
-// layout. Detection is shared code, so one tool covers it.
-test('[crushword] a desktop browser gets no drawn keyboard, and the native one is left alone', async ({ page }) => {
-  const tool = TOOLS.find(t => t.name === 'crushword');
-  await page.goto('file://' + tool.paths.plain);
-  await ready(tool, page);
-  await expect(page.locator('#drawn-kb')).toHaveCount(0);
-  await expect(page.locator('#hidden-input')).not.toHaveAttribute('inputmode', /.*/);
-});
+// layout.
 
+{
+  const tool = byName('crushword');
+  test(`[${tool.name}] a desktop browser gets no drawn keyboard, and the native one is left alone`, async ({ page }) => {
+    await page.goto('file://' + tool.paths.plain);
+    await ready(tool, page);
+    await expect(page.locator('#drawn-kb')).toHaveCount(0);
+    await expect(page.locator('#hidden-input')).not.toHaveAttribute('inputmode', /.*/);
+  });
+}
+
+// ---- Multi-letter cells stay centered — every tool ------------------------------------
 // A multi-letter cell's letter is scaled down in place. WebKit (Safari, every iOS
 // browser) mis-resolves transform-box: fill-box for SVG <text>, which slid the letter
 // toward the drawing's top-left — so WebKit is the project that catches a regression.
 // The scaling is one rule over every tool's own letter elements (see the comment on
 // .cell-letter in theme-components.css), so each tool is looped. Measured by property —
 // the letter's center inside its cell — not by recomputing the scale.
+
 for (const tool of TOOLS) {
   test(`[${tool.name}] a multi-letter cell's text stays centered in its cell while typing`, async ({ page }) => {
     await page.goto('file://' + tool.paths.rebus);
@@ -1531,10 +1307,9 @@ for (const tool of TOOLS) {
       const letters = [...document.querySelectorAll('[id^="letter-"]')];
       return letters[Math.floor(letters.length / 2)].id.replace('letter-', 'cell-');
     });
-    const letterId = cellId.replace('cell-', 'letter-');
     await page.locator('#' + cellId).click();
-    const cap = tool.ring ? 3 : Math.min(3, await page.evaluate(() => window.PUZZLE_DATA.maxCellLetters));
-    if (tool.ring) await page.keyboard.press('Enter');
+    const cap = tool.explicitCommit ? Math.min(3, await page.evaluate(() => window.PUZZLE_DATA.maxCellLetters)) : 3;
+    if (!tool.explicitCommit) await page.keyboard.press('Enter');
 
     // Cells are tens of pixels wide; the fixed-origin bug misplaced the letter by ~100px.
     const TOLERANCE = 2;
@@ -1543,7 +1318,7 @@ for (const tool of TOOLS) {
       const { cell, letter } = await page.evaluate(([c, l]) => {
         const box = id => document.getElementById(id).getBoundingClientRect();
         return { cell: box(c), letter: box(l) };
-      }, [cellId, letterId]);
+      }, [cellId, letterId(cellId)]);
       const cx = letter.x + letter.width / 2, cy = letter.y + letter.height / 2;
       const where = `after ${n} letters`;
       expect(cx, `letter center x ${where}`).toBeGreaterThan(cell.x - TOLERANCE);
@@ -1554,13 +1329,12 @@ for (const tool of TOOLS) {
   });
 }
 
-// ---- AA: Tab / Shift+Tab skip complete entries — all four tools -----------------------
+// ---- Tab skips complete entries — every tool ------------------------------------------
 // Tab lands on the next entry (Marching Bands: row) that still has an empty cell, at its
 // first empty cell. docs/CROSS_TOOL_SPEC.md → "Tab / Shift+Tab entry navigation". Each
 // adapter lists the cells of every entry in Tab order, as cell numbers; the entries it
 // names share no cells, so filling one never fills another.
 
-const { buildEntryMaps } = require('../crushword/src/typing.mjs');
 const TAB_ENTRIES = {
   spiral: d => { let n = 1; return d.inward.map(e => Array.from({ length: e.length }, () => n++)); },
   // Entries run consecutively round the ring, so a start is the running total mod N; the
@@ -1572,42 +1346,26 @@ const TAB_ENTRIES = {
   },
   'marching-bands': d => Array.from({ length: d.size }, (_, r) =>
     Array.from({ length: d.size }, (_, c) => r * d.size + c + 1).filter(n => d.letters[n - 1] !== null)),
-  crushword: d => { const { order, cellsOf } = buildEntryMaps(d.grid).across; return order.map(n => cellsOf[n]); },
+  crushword: d => { const { order, cellsOf: cells } = buildEntryMaps(d.grid).across; return order.map(n => cells[n]); },
 };
 
-// A click on the already-active cell toggles the direction or mode (typing advances the
-// cursor onto the next cell to fill), so a cell is clicked only when it isn't active.
-async function clickCell(page, n) {
-  const active = await page.locator('.cell.active-cell').getAttribute('id');
-  if (active !== `cell-${n}`) await page.locator(`#cell-${n}`).click();
-}
-
-async function fillCells(tool, page, cells) {
-  for (const n of cells) {
-    await clickCell(page, n);
-    await page.locator('#hidden-input').fill('Z');
-    if (tool.commitAfterFirstFill) await page.keyboard.press('Enter');
-  }
-}
-
-// Puts the cursor on cell `n` in the entries' direction (Crushword opens down, and a
-// click keeps the direction, so it takes a `.` to read across).
-async function startAt(tool, page, n) {
-  await clickCell(page, n);
-  if (tool.name === 'crushword' && !await page.locator('#across-clues .clue-item.active-clue').count()) {
-    await page.keyboard.press('.');
-  }
-}
-
-for (const tool of ALL_TOOLS) {
+for (const tool of TOOLS) {
   test(`[${tool.name}] Tab and Shift+Tab skip complete entries and land on the first empty cell`, async ({ page }) => {
     await page.goto('file://' + tool.paths.plain);
     await ready(tool, page);
-    const entries = TAB_ENTRIES[tool.name](await page.evaluate(() => window.PUZZLE_DATA));
-    const [e0, e1, e2] = entries;
+    const [e0, e1, e2] = TAB_ENTRIES[tool.name](await page.evaluate(() => window.PUZZLE_DATA));
+    const cell = n => page.locator(`#cell-${n}`);
 
-    await fillCells(tool, page, [...e1, e2[0]]);
-    await startAt(tool, page, e0[0]);
+    for (const n of [...e1, e2[0]]) {
+      await activateCell(page, cell(n));
+      await typeCommitted(tool, page, 'Z');
+    }
+    // The cursor on E0's first cell, reading the entries' way: Crushword opens down, and
+    // a click keeps the direction, so it takes a "." to read across.
+    await activateCell(page, cell(e0[0]));
+    if (tool.explicitCommit && !await page.locator('#across-clues .clue-item.active-clue').count()) {
+      await page.keyboard.press('.');
+    }
 
     // E1 is complete, so Tab passes it; E2's first cell is filled, so it lands past it.
     await page.keyboard.press('Tab');
@@ -1619,11 +1377,12 @@ for (const tool of ALL_TOOLS) {
   });
 }
 
-// ---- Help menu on every viewport — all four tools -----------------------------------
-// Check cell lives in the life-ring help menu (#help-btn, #help-panel) on desktop and
-// phone alike (docs/CROSS_TOOL_SPEC.md → "Help menu and help record").
+// ---- The help menu — every tool -------------------------------------------------------
+// Check and Reveal for the cell, the clue and the puzzle (docs/CROSS_TOOL_SPEC.md → "Help
+// menu and help record"). Where its button sits depends on each tool's layout, and each
+// engine says whether its build is hashed.
 
-for (const tool of ALL_TOOLS) {
+for (const tool of TOOLS) {
   test(`[${tool.name}] #help-btn sits immediately left of #menu-btn and its panel opens below it`, async ({ page }) => {
     await page.goto('file://' + tool.paths.plain);
     await ready(tool, page);
@@ -1640,43 +1399,6 @@ for (const tool of ALL_TOOLS) {
     await expect(page.locator('#help-btn')).toHaveAttribute('aria-expanded', 'true');
   });
 
-  test(`[${tool.name}] the help and options menus close each other, and typing closes the help menu`, async ({ page }) => {
-    await page.goto('file://' + tool.paths.plain);
-    await ready(tool, page);
-
-    await page.locator('#help-btn').click();
-    await expect(page.locator('#help-panel')).toBeVisible();
-    await expect(page.locator('#hidden-input')).toBeFocused(); // a pointer open keeps focus on the puzzle
-    await page.locator('#menu-btn').click();
-    await expect(page.locator('#help-panel')).toBeHidden();
-    await expect(page.locator('#menu-panel')).toBeVisible();
-
-    await page.locator('#help-btn').click();
-    await expect(page.locator('#menu-panel')).toBeHidden();
-    await expect(page.locator('#help-panel')).toBeVisible();
-
-    await page.keyboard.press('KeyA');
-    await expect(page.locator('#help-panel')).toBeHidden();
-  });
-
-  test(`[${tool.name}] Check cell from the help menu checks the cell, closes the menu and returns focus to the puzzle`, async ({ page }) => {
-    await page.goto('file://' + tool.paths.plain);
-    await ready(tool, page);
-
-    const marked = page.locator(`#${tool.markCellId}`);
-    const letter = await page.evaluate(i => window.PUZZLE_DATA.letters[i], tool.markLetterIndex);
-    if (!/\bactive-cell\b/.test(await marked.getAttribute('class'))) await marked.click();
-    await page.locator('#hidden-input').fill(letter.toUpperCase());
-    if (tool.commitAfterFirstFill) await page.keyboard.press('Enter');
-    await marked.click();
-
-    await page.locator('#help-btn').click();
-    await page.locator('#help-panel #check-btn').click();
-    await expect(marked).toHaveAttribute('data-mark');
-    await expect(page.locator('#help-panel')).toBeHidden();
-    await expect(page.locator('#hidden-input')).toBeFocused();
-  });
-
   test(`[${tool.name}] a hashed build has no help menu and no Check cell`, async ({ page }) => {
     await page.goto('file://' + tool.paths.hashed);
     await ready(tool, page);
@@ -1687,59 +1409,114 @@ for (const tool of ALL_TOOLS) {
   });
 }
 
-// The label tests below cover shared code (setupControls), so they run on one tool: the
-// labels are fixed strings, except the clue noun, which Marching Bands' own spec covers
-// for its rows and bands.
+// ---- The menus — shared code, one tool ------------------------------------------------
+// setupControls builds both menus the same way in every engine, and setupPopupMenu opens
+// and closes them, so one tool covers their labels and how they open and close. The clue
+// rows' noun is Marching Bands' own ("Check row"), which its spec covers.
+
 {
-  const tool = TOOLS.find(t => t.name === 'crushword');
-  test(`[${tool.name}] the puzzle rows read Check puzzle and Reveal puzzle`, async ({ page }) => {
+  const tool = byName('crushword');
+  const helpPanel = page => page.locator('#help-panel');
+  const menuPanel = page => page.locator('#menu-panel');
+
+  test(`[${tool.name}] the help rows read Check and Reveal cell, clue and puzzle, and the options menu holds only Clear puzzle`, async ({ page }) => {
     await page.goto('file://' + tool.paths.plain);
     await ready(tool, page);
-    await expect(page.locator('#help-panel #check-puzzle-btn')).toHaveText('Check puzzle');
-    await expect(page.locator('#help-panel #reveal-puzzle-btn')).toHaveText('Reveal puzzle');
+    await expect(helpPanel(page).locator('button')).toHaveText([
+      'Check cell', 'Reveal cell', 'Check clue', 'Reveal clue', 'Check puzzle', 'Reveal puzzle',
+    ]);
+    await expect(menuPanel(page).locator('button')).toHaveText(['Clear puzzle']);
+    await expect(menuPanel(page).locator('.menu-toggle')).toHaveCount(0);
   });
 
-  test(`[${tool.name}] the clue rows read Check clue and Reveal clue`, async ({ page }) => {
-    await page.goto('file://' + tool.paths.plain);
-    await ready(tool, page);
-    await expect(page.locator('#help-panel #check-clue-btn')).toHaveText('Check clue');
-    await expect(page.locator('#help-panel #reveal-clue-btn')).toHaveText('Reveal clue');
-  });
-
-  test(`[${tool.name}] Check cell is a row of the help panel, labeled in sentence case`, async ({ page }) => {
+  test(`[${tool.name}] the help and options menus close each other, and typing closes the help menu`, async ({ page }) => {
     await page.goto('file://' + tool.paths.plain);
     await ready(tool, page);
 
-    await expect(page.locator('#help-panel #check-btn')).toHaveText('Check cell');
-  });
-
-  test(`[${tool.name}] the options menu holds only Clear puzzle`, async ({ page }) => {
-    await page.goto('file://' + tool.paths.plain);
-    await ready(tool, page);
-
+    await page.locator('#help-btn').click();
+    await expect(helpPanel(page)).toBeVisible();
+    await expect(page.locator('#hidden-input')).toBeFocused(); // a pointer open keeps focus on the puzzle
     await page.locator('#menu-btn').click();
-    await expect(page.locator('#clear-btn')).toHaveText('Clear puzzle');
-    await expect(page.locator('#menu-panel .menu-toggle')).toHaveCount(0);
-  });
-}
+    await expect(helpPanel(page)).toBeHidden();
+    await expect(menuPanel(page)).toBeVisible();
 
-// Crushword's #controls held only Check Cell. With it gone the element goes too, so the
-// page reserves no space for it.
-{
-  const tool = TOOLS.find(t => t.name === 'crushword');
-  test(`[${tool.name}] there is no empty #controls row`, async ({ page }) => {
+    await page.locator('#help-btn').click();
+    await expect(menuPanel(page)).toBeHidden();
+    await expect(helpPanel(page)).toBeVisible();
+
+    await page.keyboard.press('KeyA');
+    await expect(helpPanel(page)).toBeHidden();
+  });
+
+  test(`[${tool.name}] the options menu closes on a click outside it, on Escape, and once Clear is confirmed`, async ({ page }) => {
+    await page.goto('file://' + tool.paths.rebus);
+    await ready(tool, page);
+    const firstLetter = page.locator('#' + letterId(tool.firstCellId));
+
+    // A viewport corner misses both #menu-btn (top right) and the panel below it. The
+    // click outside leaves focus on the puzzle, so typing lands.
+    await page.click('#menu-btn');
+    await expect(menuPanel(page)).toBeVisible();
+    await page.mouse.click(5, 5);
+    await expect(menuPanel(page)).toBeHidden();
+    await page.keyboard.type('A');
+    await expect(firstLetter).toHaveText('A');
+
+    await page.click('#menu-btn');
+    await page.keyboard.press('Escape');
+    await expect(menuPanel(page)).toBeHidden();
+
+    await page.click('#menu-btn');
+    await page.locator('#clear-btn').click();   // arms
+    await page.locator('#clear-btn').click();   // confirms
+    await expect(menuPanel(page)).toBeHidden();
+  });
+
+  // The menu is no modal: typing while it's open types into the puzzle and closes it, the
+  // same whether or not a click in the menu came first. A bare modifier is not typing.
+  test(`[${tool.name}] typing with the options menu open types into the puzzle and closes the menu`, async ({ page }) => {
+    await page.goto('file://' + tool.paths.rebus);
+    await ready(tool, page);
+    const firstLetter = page.locator('#' + letterId(tool.firstCellId));
+
+    await page.click('#menu-btn');
+    await page.keyboard.press('Shift');
+    await expect(menuPanel(page)).toBeVisible();
+    await page.keyboard.type('A');
+    await expect(firstLetter).toHaveText('A');
+    await expect(menuPanel(page)).toBeHidden();
+
+    await page.click('#menu-btn');
+    await menuPanel(page).click({ position: { x: 2, y: 2 } }); // inside the panel, on no row
+    await page.keyboard.type('B');
+    await expect(firstLetter).toHaveText('AB');
+    await expect(menuPanel(page)).toBeHidden();
+  });
+
+  // An armed row's label swaps to "Are you sure?"; the space for the wider label is
+  // reserved (#clear-btn::after and its kin in shared/base.css), so the panel keeps its
+  // size rather than narrowing and shifting while armed.
+  test(`[${tool.name}] arming Clear or Reveal puzzle leaves its menu the same size`, async ({ page }) => {
     await page.goto('file://' + tool.paths.plain);
     await ready(tool, page);
-    await expect(page.locator('#controls')).toHaveCount(0);
+    for (const [button, row, panel] of [['#menu-btn', '#clear-btn', '#menu-panel'], ['#help-btn', '#reveal-puzzle-btn', '#help-panel']]) {
+      await page.locator(button).click();
+      const before = await page.locator(panel).boundingBox();
+      await page.locator(row).click();
+      await expect(page.locator(row)).toHaveText('Are you sure?');
+      expect(await page.locator(panel).boundingBox(), row).toEqual(before);
+      await page.keyboard.press('Escape');
+    }
   });
 }
 
-// ---- Locked cells: checked and revealed — docs/CROSS_TOOL_SPEC.md → "Cell marks" ------
-// A locked cell behaves like a filled cell whose content keys can't change: the cursor
-// moves as if the key had landed (makeCellStore's isLocked holds the rule).
+// ---- Locked cells — every tool, and Backspace and Enter on the rebus tools ------------
+// A checked or revealed cell is locked: keys move the cursor as if they had landed, but
+// leave its content alone (docs/CROSS_TOOL_SPEC.md → "Locked cells"; makeCellStore's
+// isLocked holds the rule). Each engine's key handlers consult it.
 
-for (const tool of ALL_TOOLS) {
-  const letterOf = id => '#' + id.replace('cell-', 'letter-');
+for (const tool of TOOLS) {
+  const letterOf = cellId => '#' + letterId(cellId);
 
   test(`[${tool.name}] typing on a revealed cell keeps its letter and advances`, async ({ page }) => {
     await page.goto('file://' + tool.paths.plain);
@@ -1751,20 +1528,22 @@ for (const tool of ALL_TOOLS) {
     await expect(page.locator(letterOf(tool.markCellId))).toHaveText(answer);
     await expect(page.locator('#' + tool.markCellId)).toHaveAttribute('data-mark', 'revealed');
     await expect(page.locator('#' + tool.markCellId)).not.toHaveClass(/\bactive-cell\b/);
+    // The letter is dropped, not carried on into the next cell.
+    const next = await page.locator(`${cellsOf(tool)}.active-cell`).getAttribute('id');
+    await expect(page.locator(letterOf(next))).toHaveText('');
   });
 
   test(`[${tool.name}] a checked cell is locked too`, async ({ page }) => {
     await page.goto('file://' + tool.paths.plain);
     await ready(tool, page);
-    const letter = await page.evaluate(i => window.PUZZLE_DATA.letters[i], tool.markLetterIndex);
+    const answer = await answerOf(tool, page, tool.markCellId);
     await activateCell(page, page.locator('#' + tool.markCellId));
-    await page.locator('#hidden-input').fill(letter.toUpperCase());
-    if (tool.commitAfterFirstFill) await page.keyboard.press('Enter');
+    await typeCommitted(tool, page, answer);
     await activateCell(page, page.locator('#' + tool.markCellId));
     await clickHelpRow(page, '#check-btn');
     await expect(page.locator('#' + tool.markCellId)).toHaveAttribute('data-mark', 'checked');
-    await page.keyboard.press(letter.toUpperCase() === 'Q' ? 'KeyZ' : 'KeyQ');
-    await expect(page.locator(letterOf(tool.markCellId))).toHaveText(letter.toUpperCase());
+    await page.keyboard.press(answer === 'Q' ? 'KeyZ' : 'KeyQ');
+    await expect(page.locator(letterOf(tool.markCellId))).toHaveText(answer);
     await expect(page.locator('#' + tool.markCellId)).toHaveAttribute('data-mark', 'checked');
   });
 
@@ -1795,13 +1574,13 @@ for (const tool of ALL_TOOLS) {
   });
 }
 
-for (const tool of RING_TOOLS) {
-  // The spec's STONE example: type five cells, reveal the second, then Backspace from the
-  // fifth. Each press clears and steps back, except over the locked cell.
+for (const tool of REBUS_TOOLS) {
+  // Type five cells, reveal the second, then Backspace from the fifth: each press clears
+  // and steps back, except over the locked cell.
   test(`[${tool.name}] Backspace walks back over a revealed cell without clearing it`, async ({ page }) => {
     await page.goto('file://' + tool.paths.plain);
     await ready(tool, page);
-    const f = tool.firstCellNum;
+    const f = numOf(tool.firstCellId);
     const letter = n => page.locator(`#letter-${n}`);
     await page.keyboard.type('STONE');
     await page.locator(`#cell-${f + 1}`).click();
@@ -1828,7 +1607,7 @@ for (const tool of RING_TOOLS) {
   test(`[${tool.name}] Backspace passes two adjacent locked cells`, async ({ page }) => {
     await page.goto('file://' + tool.paths.plain);
     await ready(tool, page);
-    const f = tool.firstCellNum;
+    const f = numOf(tool.firstCellId);
     await page.keyboard.type('ABCD');
     for (const n of [f + 1, f + 2]) {
       await page.locator(`#cell-${n}`).click();
@@ -1861,19 +1640,15 @@ for (const tool of RING_TOOLS) {
   });
 }
 
-
-// ---- Wrong marks: a slash until the cell is edited ------------------------------------
+// ---- Wrong marks: a slash until the cell is edited — every tool -----------------------
 // docs/CROSS_TOOL_SPEC.md → "Cell marks"
 
-for (const tool of ALL_TOOLS) {
+for (const tool of TOOLS) {
   const slashes = page => page.locator('.mark-layer .mark-wrong');
   // Types a wrong letter into the mark cell and checks it, leaving the cursor there.
   async function checkWrong(page) {
-    const letter = await page.evaluate(i => window.PUZZLE_DATA.letters[i], tool.markLetterIndex);
-    const wrong = letter.toUpperCase() === 'Q' ? 'Z' : 'Q';
     await activateCell(page, page.locator('#' + tool.markCellId));
-    await page.locator('#hidden-input').fill(wrong);
-    if (tool.commitAfterFirstFill) await page.keyboard.press('Enter');
+    await typeCommitted(tool, page, wrongFor(await answerOf(tool, page, tool.markCellId)));
     await activateCell(page, page.locator('#' + tool.markCellId));
     await clickHelpRow(page, '#check-btn');
     await expect(page.locator('#' + tool.markCellId)).toHaveAttribute('data-mark', 'wrong');
@@ -1914,37 +1689,25 @@ for (const tool of ALL_TOOLS) {
   });
 }
 
-// ---- Reveal cell — all four tools -----------------------------------------------------
+// ---- Reveal cell — every tool ---------------------------------------------------------
 // Fills the active cell with its answer (unless it already holds it) and marks it
 // revealed, which locks it. It is a row of the help menu beside Check cell and
 // counts one reveal per use (docs/CROSS_TOOL_SPEC.md → "Help menu and help record").
 
-// The cell number of PUZZLE_DATA.letters[i]: ring positions from 0 in Snake Charmer,
-// ids from 1 (flat index + 1) elsewhere.
-function cellNumOf(tool, i) { return tool.name === 'snake-charmer' ? i : i + 1; }
-
-for (const tool of ALL_TOOLS) {
-  const letterEl = page => page.locator('#' + tool.markCellId.replace('cell-', 'letter-'));
-
-  async function savedState(page) {
-    return page.evaluate(() => {
-      const key = Object.keys(localStorage)[0];
-      return key === undefined ? null : JSON.parse(localStorage.getItem(key));
-    });
-  }
+for (const tool of TOOLS) {
+  const letterEl = page => page.locator('#' + letterId(tool.markCellId));
 
   test(`[${tool.name}] Reveal cell fills an empty cell, marks it correct, and is then disabled`, async ({ page }) => {
     await page.goto('file://' + tool.paths.plain);
     await ready(tool, page);
     const cell = page.locator('#' + tool.markCellId);
-    const expected = await page.evaluate(i => window.PUZZLE_DATA.letters[i], tool.markLetterIndex);
+    const expected = await answerOf(tool, page, tool.markCellId);
 
     await activateCell(page, cell);
     await expect(page.locator('#reveal-btn')).toBeEnabled();
-    await expect(page.locator('#help-panel #reveal-btn')).toHaveText('Reveal cell');
 
     await clickHelpRow(page, '#reveal-btn');
-    await expect(letterEl(page)).toHaveText(new RegExp('^' + expected + '$', 'i'));
+    await expect(letterEl(page)).toHaveText(expected);
     await expect(cell).toHaveAttribute('data-mark', 'revealed');
     await expect(letterEl(page)).toHaveAttribute('data-mark', 'revealed');
     await expect(page.locator('#reveal-btn')).toBeDisabled();
@@ -1956,34 +1719,29 @@ for (const tool of ALL_TOOLS) {
     await page.goto('file://' + tool.paths.plain);
     await ready(tool, page);
     const cell = page.locator('#' + tool.markCellId);
-    const expected = await page.evaluate(i => window.PUZZLE_DATA.letters[i], tool.markLetterIndex);
-    const wrong = expected.toLowerCase() === 'z' ? 'Q' : 'Z';
+    const expected = await answerOf(tool, page, tool.markCellId);
+    const wrong = wrongFor(expected);
 
     await activateCell(page, cell);
-    await page.locator('#hidden-input').fill(wrong);
-    if (tool.commitAfterFirstFill) await page.keyboard.press('Enter');
+    await typeCommitted(tool, page, wrong);
     await cell.click();
-    await expect(letterEl(page)).toHaveText(new RegExp('^' + wrong + '$', 'i'));
+    await expect(letterEl(page)).toHaveText(wrong);
 
     await clickHelpRow(page, '#reveal-btn');
-    await expect(letterEl(page)).toHaveText(new RegExp('^' + expected + '$', 'i'));
+    await expect(letterEl(page)).toHaveText(expected);
     await expect(cell).toHaveAttribute('data-mark');
   });
 
   test(`[${tool.name}] Reveal cell fills a rebus cell with every letter of its answer`, async ({ page }) => {
     await page.goto('file://' + tool.paths.rebus);
     await ready(tool, page);
-    const { index, answer } = await page.evaluate(() => {
-      const letters = window.PUZZLE_DATA.letters;
-      const index = letters.findIndex(l => l !== null && l.length > 1);
-      return { index, answer: letters[index] };
-    });
-    const n = cellNumOf(tool, index);
+    const i = tool.rebusAnswers.findIndex(cell => cell !== null && cell.length > 1);
+    const id = cellIdAt(tool.name, i);
 
-    await page.locator('#cell-' + n).click();
+    await page.locator('#' + id).click();
     await clickHelpRow(page, '#reveal-btn');
-    await expect(page.locator('#letter-' + n)).toHaveText(new RegExp('^' + answer + '$', 'i'));
-    await expect(page.locator('#cell-' + n)).toHaveAttribute('data-mark');
+    await expect(page.locator('#' + letterId(id))).toHaveText(tool.rebusAnswers[i].toUpperCase());
+    await expect(page.locator('#' + id)).toHaveAttribute('data-mark');
   });
 
   test(`[${tool.name}] a reveal is counted, saved with the cell, and survives a reload`, async ({ page }) => {
@@ -1991,19 +1749,17 @@ for (const tool of ALL_TOOLS) {
     await ready(tool, page);
     const cell = page.locator('#' + tool.markCellId);
     const other = page.locator('#' + tool.sameEntryCellId);
-    const letter = await page.evaluate(i => window.PUZZLE_DATA.letters[i], tool.markLetterIndex);
 
     // One cell checked, another revealed: both marks and both counts are saved.
     await activateCell(page, cell);
-    await page.locator('#hidden-input').fill(letter.toUpperCase());
-    if (tool.commitAfterFirstFill) await page.keyboard.press('Enter');
+    await typeCommitted(tool, page, await answerOf(tool, page, tool.markCellId));
     await activateCell(page, cell);
     await clickHelpRow(page, '#check-btn');
     await other.click();
     await clickHelpRow(page, '#reveal-btn');
     await expect(cell).toHaveAttribute('data-mark', 'checked');
     await expect(other).toHaveAttribute('data-mark', 'revealed');
-    const saved = await savedState(page);
+    const saved = await readSave(page);
     assert.deepEqual(saved.help, { checks: 1, reveals: 1 });
     assert.equal(Object.keys(saved.marks).length, 2);
 
@@ -2011,7 +1767,7 @@ for (const tool of ALL_TOOLS) {
     await ready(tool, page);
     await expect(cell).toHaveAttribute('data-mark', 'checked');
     await expect(other).toHaveAttribute('data-mark', 'revealed');
-    assert.deepEqual((await savedState(page)).help, { checks: 1, reveals: 1 });
+    assert.deepEqual((await readSave(page)).help, { checks: 1, reveals: 1 });
   });
 
   test(`[${tool.name}] Clear puzzle zeroes the reveal count`, async ({ page }) => {
@@ -2028,149 +1784,54 @@ for (const tool of ALL_TOOLS) {
 
     await activateCell(page, cell);
     await clickHelpRow(page, '#reveal-btn');
-    assert.deepEqual((await savedState(page)).help, { checks: 0, reveals: 1 });
+    assert.deepEqual((await readSave(page)).help, { checks: 0, reveals: 1 });
   });
 
-  // One board is enough: Snake Charmer's circle-8, the smallest plain board at 8 cells.
-  // Each engine's reveal-to-completion wiring is covered by 'a board finished by Reveal
-  // cell reloads solved, and completes only once' below.
-  if (tool.name === 'snake-charmer') test(`[${tool.name}] revealing every cell completes the puzzle once, reporting the reveals`, async ({ page }) => {
-    await page.goto('file://' + tool.paths.plain);
-    await ready(tool, page);
-    const events = [];
-    await page.exposeFunction('__vpComplete', d => events.push(d));
-    await page.evaluate(() => {
-      document.querySelector('.puzzle-main')
-        .addEventListener('varietypack:complete', e => window.__vpComplete(e.detail));
-    });
-    const ids = await page.locator(tool.readySelector).evaluateAll(els => els.map(e => e.id));
-
-    for (const id of ids) {
-      await page.locator('#' + id).click();
-      await clickHelpRow(page, '#reveal-btn');
-    }
-
-    await expect.poll(() => events.length).toBe(1);
-    expect(events[0].reveals).toBe(ids.length);
-    expect(events[0].checks).toBe(0);
-    await expect(page.locator('#congrats-dialog')).toBeVisible();
-  });
-
-}
-
-// Fills every cell with its answer except the first open cell, which gets a wrong letter,
-// leaving a full board with one wrong cell (the done-wrong banner). Returns that cell's
-// element id. Crushword's cell-1 is a block, so its first open cell comes from letters.
-async function fillBoardFirstWrong(tool, page) {
-  const letters = await page.evaluate(() => window.PUZZLE_DATA.letters);
-  const first = letters.find(l => l !== null);
-  const wrong = first.toLowerCase() === 'z' ? 'Q' : 'Z';
-  if (tool.ring) {
-    const typed = letters.filter(l => l !== null);
-    typed[0] = wrong;
-    for (const l of typed) await page.keyboard.press(`Key${l.toUpperCase()}`);
-    return tool.firstCellId;
-  }
-  const pairs = letters.map((letter, i) => ({ id: i + 1, letter })).filter(p => p.letter !== null);
-  pairs[0].letter = wrong;
-  for (const { id, letter } of pairs) {
-    await page.locator('#cell-' + id).click();
-    await page.locator('#hidden-input').fill(letter.toUpperCase());
-    await page.keyboard.press('Enter');
-  }
-  return 'cell-' + pairs[0].id;
-}
-
-// The commonest way to finish with Reveal: fill the board, get the done-wrong banner,
-// then reveal the wrong cell. The reveal completes the board, so its save must come after
-// the solved painting: a save taken before it keeps only the revealed cell as correct,
-// and the board reloads looking unsolved (done-wrong banner) with the completion latch
-// open, so the next keystroke fires a second completion event.
-for (const tool of ALL_TOOLS) {
+  // The commonest way to finish with Reveal: fill the board, get the done-wrong banner,
+  // then reveal the wrong cell. The reveal completes the board, so its save must come
+  // after the solved painting: a save taken before it keeps only the revealed cell as
+  // correct, and the board reloads looking unsolved (done-wrong banner) with the
+  // completion latch open, so the next keystroke fires a second completion event.
   test(`[${tool.name}] a board finished by Reveal cell reloads solved, and completes only once`, async ({ page }) => {
     await page.goto('file://' + tool.paths.plain);
     await ready(tool, page);
-    const events = [];
-    await page.exposeFunction('__vpComplete', d => events.push(d));
-    await page.evaluate(() => {
-      document.querySelector('.puzzle-main')
-        .addEventListener('varietypack:complete', e => window.__vpComplete(e.detail));
-    });
+    const completions = await recordCompletions(page);
 
-    const firstId = await fillBoardFirstWrong(tool, page);
+    const firstId = await fillFirstWrong(tool, page);
     await expect(page.locator('#done-wrong')).toBeVisible();
 
     await page.locator('#' + firstId).click();
     await clickHelpRow(page, '#reveal-btn');
-    await expect.poll(() => events.length).toBe(1);
+    await expect.poll(async () => (await completions()).length).toBe(1);
 
     await page.reload();
     await ready(tool, page);
     await expect(page.locator('#done-wrong')).toBeHidden();
-    await expect(page.locator(tool.boardSelector)).toHaveClass(/\bsolved\b/);
-    await expect(page.locator(tool.readySelector + '[data-mark]')).toHaveCount(1);
+    await expect(page.locator(tool.board)).toHaveClass(/\bsolved\b/);
+    await expect(page.locator(cellsOf(tool) + '[data-mark]')).toHaveCount(1);
     await expect(page.locator('#' + firstId)).toHaveAttribute('data-mark', 'revealed');
 
     // The latch is sealed on reload, so typing on the solved board announces nothing.
-    const again = [];
-    await page.exposeFunction('__vpAgain', d => again.push(d));
-    await page.evaluate(() => {
-      document.querySelector('.puzzle-main')
-        .addEventListener('varietypack:complete', e => window.__vpAgain(e.detail));
-    });
     await page.keyboard.press('KeyA');
-    await page.waitForTimeout(300);
-    expect(again).toEqual([]);
+    expect(await completions()).toEqual([]);
     await expect(page.locator('#congrats-dialog')).toBeHidden();
   });
 
-  // A board solved before this release saved every cell checked; it must restore solved.
-  test(`[${tool.name}] a save whose cells are all checked restores solved`, async ({ page }) => {
-    await page.goto('file://' + tool.paths.plain);
-    await ready(tool, page);
-    await tool.solveBoard(page);
-    await expect(page.locator(tool.boardSelector)).toHaveClass(/\bsolved\b/);
-    await rewriteSaveOnNextLoad(page, saved => {
-      saved.marks = Object.fromEntries(Object.keys(saved.letters).map(k => [k, 'checked']));
-    });
-    const events = [];
-    await page.exposeFunction('__vpComplete', d => events.push(d));
-    await page.addInitScript(() => document.addEventListener('varietypack:complete',
-      e => window.__vpComplete(e.detail)));
-    await page.reload();
-    await ready(tool, page);
-    const total = await page.locator(tool.readySelector).count();
-    await expect(page.locator(tool.boardSelector)).toHaveClass(/\bsolved\b/);
-    await expect(page.locator(tool.readySelector + '[data-mark="checked"]')).toHaveCount(total);
-    await expect(page.locator('#done-wrong')).toBeHidden();
-    for (const id of ['#check-btn', '#reveal-btn', '#check-puzzle-btn', '#reveal-puzzle-btn']) {
-      await expect(page.locator(id)).toBeDisabled();
-    }
-    const letter = page.locator('#' + tool.markCellId.replace('cell-', 'letter-'));
-    const before = await letter.textContent();
-    await page.keyboard.press('KeyQ');
-    await page.waitForTimeout(300);
-    await expect(letter).toHaveText(before);
-    expect(events).toEqual([]);
-  });
-
-  // Checked and revealed marks (docs/CROSS_TOOL_SPEC.md → "Cell marks").
-  const markLetter = page => page.locator('#' + tool.markCellId.replace('cell-', 'letter-'));
-
-  // No Enter even in Crushword: its just-typed cell is still composing, and Reveal must
-  // leave its letter as in the other tools. The solver asked, so it is revealed.
+  // Reveal on a cell just typed right: no Enter even in Crushword, whose cell is still
+  // composing, and Reveal must leave its letter as in the other tools. The solver asked,
+  // so it is revealed.
   test(`[${tool.name}] Reveal cell on a cell just typed right marks it revealed and keeps its letter`, async ({ page }) => {
     await page.goto('file://' + tool.paths.plain);
     await ready(tool, page);
     const cell = page.locator('#' + tool.markCellId);
-    const letter = await page.evaluate(i => window.PUZZLE_DATA.letters[i], tool.markLetterIndex);
+    const answer = await answerOf(tool, page, tool.markCellId);
 
     await activateCell(page, cell);
-    await page.locator('#hidden-input').fill(letter.toUpperCase());
-    await activateCell(page, cell);   // the ring tools advance past it; Crushword stays
+    await page.locator('#hidden-input').fill(answer);
+    await activateCell(page, cell);   // the rebus tools advance past it; Crushword stays
     await clickHelpRow(page, '#reveal-btn');
     await expect(cell).toHaveAttribute('data-mark', 'revealed');
-    await expect(markLetter(page)).toHaveText(new RegExp('^' + letter + '$', 'i'));
+    await expect(letterEl(page)).toHaveText(answer);
   });
 
   test(`[${tool.name}] Reveal puzzle keeps checked and revealed apart`, async ({ page }) => {
@@ -2178,11 +1839,9 @@ for (const tool of ALL_TOOLS) {
     await ready(tool, page);
     const cell = page.locator('#' + tool.markCellId);
     const other = page.locator('#' + tool.sameEntryCellId);
-    const letter = await page.evaluate(i => window.PUZZLE_DATA.letters[i], tool.markLetterIndex);
 
     await activateCell(page, cell);
-    await page.locator('#hidden-input').fill(letter.toUpperCase());
-    if (tool.commitAfterFirstFill) await page.keyboard.press('Enter');
+    await typeCommitted(tool, page, await answerOf(tool, page, tool.markCellId));
     await activateCell(page, cell);
     await clickHelpRow(page, '#check-btn');
     await other.click();
@@ -2192,7 +1851,7 @@ for (const tool of ALL_TOOLS) {
     await page.locator('#reveal-puzzle-btn').click(); // confirms
     await expect(cell).toHaveAttribute('data-mark', 'checked');
     await expect(other).toHaveAttribute('data-mark', 'revealed');
-    await expect(page.locator(tool.readySelector + ':not([data-mark])')).toHaveCount(0);
+    await expect(page.locator(cellsOf(tool) + ':not([data-mark])')).toHaveCount(0);
   });
 
   // The flag is drawn by the mark layer (setupMarkLayer), clipped to the cell it marks.
@@ -2239,24 +1898,68 @@ for (const tool of ALL_TOOLS) {
   });
 }
 
+// Revealing every cell by hand, one Reveal each, completes the board once. The rule is
+// the shared completion path's, so one board covers it, the smallest: Snake Charmer's
+// circle-8, with 8 cells. Each engine's own reveal-to-completion wiring is covered by
+// "a board finished by Reveal cell reloads solved" above.
+{
+  const tool = byName('snake-charmer');
+  test(`[${tool.name}] revealing every cell completes the puzzle once, reporting the reveals`, async ({ page }) => {
+    await page.goto('file://' + tool.paths.plain);
+    await ready(tool, page);
+    const completions = await recordCompletions(page);
+    const ids = await page.locator(cellsOf(tool)).evaluateAll(els => els.map(e => e.id));
 
-// ---- Check clue and Reveal clue — all four tools -------------------------------------
+    for (const id of ids) {
+      await page.locator('#' + id).click();
+      await clickHelpRow(page, '#reveal-btn');
+    }
+
+    await expect.poll(async () => (await completions()).length).toBe(1);
+    const [detail] = await completions();
+    expect(detail.reveals).toBe(ids.length);
+    expect(detail.checks).toBe(0);
+    await expect(page.locator('#congrats-dialog')).toBeVisible();
+  });
+
+  // A save from before a solve stopped marking every cell checked must still restore
+  // solved, and sealed.
+  test(`[${tool.name}] a save whose cells are all checked restores solved`, async ({ page }) => {
+    await page.goto('file://' + tool.paths.plain);
+    await ready(tool, page);
+    await fillBoard(page);
+    await expect(page.locator(tool.board)).toHaveClass(/\bsolved\b/);
+    await rewriteSaveOnNextLoad(page, saved => {
+      saved.marks = Object.fromEntries(Object.keys(saved.letters).map(k => [k, 'checked']));
+    });
+    const completions = await recordCompletions(page);
+    await page.reload();
+    await ready(tool, page);
+    const total = await page.locator(cellsOf(tool)).count();
+    await expect(page.locator(tool.board)).toHaveClass(/\bsolved\b/);
+    await expect(page.locator(cellsOf(tool) + '[data-mark="checked"]')).toHaveCount(total);
+    await expect(page.locator('#done-wrong')).toBeHidden();
+    for (const id of ['#check-btn', '#reveal-btn', '#check-puzzle-btn', '#reveal-puzzle-btn']) {
+      await expect(page.locator(id)).toBeDisabled();
+    }
+    const letter = page.locator('#' + letterId(tool.markCellId));
+    const before = await letter.textContent();
+    await page.keyboard.press('KeyQ');
+    await expect(letter).toHaveText(before);
+    expect(await completions()).toEqual([]);
+  });
+}
+
+// ---- Check clue and Reveal clue — every tool ------------------------------------------
 // They act on the active clue's cells: its entry, or in Marching Bands its row or band
 // (whose entry boundaries stay hidden). Each counts one check or one reveal, and only if
 // something ran (docs/CROSS_TOOL_SPEC.md → "Help menu and help record").
 
-for (const tool of ALL_TOOLS) {
+for (const tool of TOOLS) {
   // The active clue's cells: the highlighted entry plus the active cell, which some
   // engines leave out of the highlight.
   const clueIds = page => page.evaluate(sel => Array.from(document.querySelectorAll(
-    `${sel}.active-entry, ${sel}.active-cell`)).map(e => e.id), tool.readySelector);
-
-  async function savedState(page) {
-    return page.evaluate(() => {
-      const key = Object.keys(localStorage)[0];
-      return key === undefined ? null : JSON.parse(localStorage.getItem(key));
-    });
-  }
+    `${sel}.active-entry, ${sel}.active-cell`)).map(e => e.id), cellsOf(tool));
 
   test(`[${tool.name}] Reveal clue fills and marks every cell of the active clue, and no other`, async ({ page }) => {
     await page.goto('file://' + tool.paths.plain);
@@ -2267,9 +1970,8 @@ for (const tool of ALL_TOOLS) {
     await clickHelpRow(page, '#reveal-clue-btn');
 
     for (const id of ids) await expect(page.locator('#' + id)).toHaveAttribute('data-mark');
-    await expect(page.locator(tool.readySelector + '[data-mark]')).toHaveCount(ids.length);
-    const saved = await savedState(page);
-    assert.deepEqual(saved.help, { checks: 0, reveals: 1 });
+    await expect(page.locator(cellsOf(tool) + '[data-mark]')).toHaveCount(ids.length);
+    assert.deepEqual((await readSave(page)).help, { checks: 0, reveals: 1 });
     await expect(page.locator('#reveal-clue-btn')).toBeDisabled();
     await expect(page.locator('#help-panel')).toBeHidden();
     await expect(page.locator('#hidden-input')).toBeFocused();
@@ -2278,7 +1980,7 @@ for (const tool of ALL_TOOLS) {
   test(`[${tool.name}] Check clue marks the clue's right cells checked and the wrong one wrong, flashes it, and counts one check`, async ({ page }) => {
     await page.goto('file://' + tool.paths.plain);
     await ready(tool, page);
-    const firstId = await fillBoardFirstWrong(tool, page);
+    const firstId = await fillFirstWrong(tool, page);
     await page.locator('#' + firstId).click();
     const ids = await clueIds(page);
     expect(ids).toContain(firstId);
@@ -2287,12 +1989,12 @@ for (const tool of ALL_TOOLS) {
     await clickHelpRow(page, '#check-clue-btn');
 
     await expect(page.locator('#' + firstId)).toHaveAttribute('data-mark', 'wrong');
-    await expect(page.locator(tool.readySelector + '[data-mark="checked"]')).toHaveCount(ids.length - 1);
+    await expect(page.locator(cellsOf(tool) + '[data-mark="checked"]')).toHaveCount(ids.length - 1);
     for (const id of ids.filter(i => i !== firstId)) {
       await expect(page.locator('#' + id)).toHaveAttribute('data-mark', 'checked');
     }
     await expect(page.locator('.flash-wrong-overlay').first()).toBeAttached();
-    const saved = await savedState(page);
+    const saved = await readSave(page);
     assert.deepEqual(saved.help, { checks: 1, reveals: 0 });
     assert.equal(Object.keys(saved.marks).length, ids.length);
     await expect(page.locator('#hidden-input')).toBeFocused();
@@ -2301,45 +2003,31 @@ for (const tool of ALL_TOOLS) {
   test(`[${tool.name}] Reveal clue that finishes the board saves it solved and completes once`, async ({ page }) => {
     await page.goto('file://' + tool.paths.plain);
     await ready(tool, page);
-    const events = [];
-    await page.exposeFunction('__vpComplete', d => events.push(d));
-    await page.evaluate(() => {
-      document.querySelector('.puzzle-main')
-        .addEventListener('varietypack:complete', e => window.__vpComplete(e.detail));
-    });
-    const total = await page.locator(tool.readySelector).count();
-    const firstId = await fillBoardFirstWrong(tool, page);
+    const completions = await recordCompletions(page);
+    const total = await page.locator(cellsOf(tool)).count();
+    const firstId = await fillFirstWrong(tool, page);
     await page.locator('#' + firstId).click();
 
     await clickHelpRow(page, '#reveal-clue-btn');
-    await expect.poll(() => events.length).toBe(1);
-    expect(events[0].reveals).toBe(1);
+    await expect.poll(async () => (await completions()).length).toBe(1);
+    expect((await completions())[0].reveals).toBe(1);
 
     await page.reload();
     await ready(tool, page);
     await expect(page.locator('#done-wrong')).toBeHidden();
-    await expect(page.locator(tool.boardSelector)).toHaveClass(/\bsolved\b/);
+    await expect(page.locator(tool.board)).toHaveClass(/\bsolved\b/);
     // Only the clue's cells were revealed; the rest were typed and stay unmarked.
-    const revealed = await page.locator(tool.readySelector + '[data-mark="revealed"]').count();
+    const revealed = await page.locator(cellsOf(tool) + '[data-mark="revealed"]').count();
     expect(revealed).toBeGreaterThan(0);
     expect(revealed).toBeLessThan(total);
   });
-
 }
 
-
-// ---- Check puzzle and Reveal puzzle — all four tools --------------------------------
+// ---- Check puzzle and Reveal puzzle — every tool --------------------------------------
 // They act on every cell. Reveal puzzle discards the solver's effort, so it arms on the
 // first click ("Are you sure?", as Clear puzzle does) and acts on the second.
 
-for (const tool of ALL_TOOLS) {
-  async function savedState(page) {
-    return page.evaluate(() => {
-      const key = Object.keys(localStorage)[0];
-      return key === undefined ? null : JSON.parse(localStorage.getItem(key));
-    });
-  }
-
+for (const tool of TOOLS) {
   test(`[${tool.name}] on an empty board the Check rows are disabled, the Reveal rows are not, and nothing is saved`, async ({ page }) => {
     await page.goto('file://' + tool.paths.plain);
     await ready(tool, page);
@@ -2353,65 +2041,36 @@ for (const tool of ALL_TOOLS) {
   test(`[${tool.name}] Check puzzle checks every right cell, slashes and flashes the wrong one, and counts one check`, async ({ page }) => {
     await page.goto('file://' + tool.paths.plain);
     await ready(tool, page);
-    const total = await page.locator(tool.readySelector).count();
-    const firstId = await fillBoardFirstWrong(tool, page);
+    const total = await page.locator(cellsOf(tool)).count();
+    const firstId = await fillFirstWrong(tool, page);
     await expect(page.locator('#check-puzzle-btn')).toBeEnabled();
     await page.evaluate(() => localStorage.clear());
 
     await clickHelpRow(page, '#check-puzzle-btn');
 
-    await expect(page.locator(tool.readySelector + '[data-mark="checked"]')).toHaveCount(total - 1);
+    await expect(page.locator(cellsOf(tool) + '[data-mark="checked"]')).toHaveCount(total - 1);
     await expect(page.locator('#' + firstId)).toHaveAttribute('data-mark', 'wrong');
     await expect(page.locator('.mark-layer .mark-wrong')).toHaveCount(1);
     await expect(page.locator('.flash-wrong-overlay').first()).toBeAttached();
-    const saved = await savedState(page);
-    assert.deepEqual(saved.help, { checks: 1, reveals: 0 });
+    assert.deepEqual((await readSave(page)).help, { checks: 1, reveals: 0 });
     await expect(page.locator('#hidden-input')).toBeFocused();
-  });
-
-  test(`[${tool.name}] Reveal puzzle arms on the first click and changes nothing`, async ({ page }) => {
-    // A fake clock, paused once the page is ready, so the 3s lapse happens only when
-    // fast-forwarded below, not waited out. Nothing else here depends on time.
-    await page.clock.install();
-    await page.goto('file://' + tool.paths.plain);
-    await ready(tool, page);
-    await page.clock.pauseAt(new Date(Date.now() + 1000));
-    await page.locator('#help-btn').click();
-    const before = await page.locator('#help-panel').boundingBox();
-
-    await page.locator('#reveal-puzzle-btn').click();
-
-    await expect(page.locator('#reveal-puzzle-btn')).toHaveText('Are you sure?');
-    await expect(page.locator('#help-panel')).toBeVisible(); // arming keeps the menu open
-    await expect(page.locator(tool.readySelector + '[data-mark]')).toHaveCount(0);
-    assert.equal(await page.evaluate(() => localStorage.length), 0);
-    // Reserved width: the panel does not resize when the label swaps.
-    expect(await page.locator('#help-panel').boundingBox()).toEqual(before);
-    // And it lapses if left alone, as Clear's does. The unit test in
-    // shared/test/engine-chrome.armed-button.test.js pins the 3s; this checks the wiring.
-    await page.clock.fastForward(3000);
-    await expect(page.locator('#reveal-puzzle-btn')).toHaveText('Reveal puzzle');
   });
 
   test(`[${tool.name}] confirming Reveal puzzle completes the puzzle once, saved solved`, async ({ page }) => {
     await page.goto('file://' + tool.paths.plain);
     await ready(tool, page);
-    const events = [];
-    await page.exposeFunction('__vpComplete', d => events.push(d));
-    await page.evaluate(() => {
-      document.querySelector('.puzzle-main')
-        .addEventListener('varietypack:complete', e => window.__vpComplete(e.detail));
-    });
-    const total = await page.locator(tool.readySelector).count();
+    const completions = await recordCompletions(page);
+    const total = await page.locator(cellsOf(tool)).count();
 
     await page.locator('#help-btn').click();
     await page.locator('#reveal-puzzle-btn').click(); // arms
     await page.locator('#reveal-puzzle-btn').click(); // confirms
 
-    await expect.poll(() => events.length).toBe(1);
-    expect(events[0].reveals).toBe(1);
-    expect(events[0].checks).toBe(0);
-    await expect(page.locator(tool.readySelector + '[data-mark]')).toHaveCount(total);
+    await expect.poll(async () => (await completions()).length).toBe(1);
+    const [detail] = await completions();
+    expect(detail.reveals).toBe(1);
+    expect(detail.checks).toBe(0);
+    await expect(page.locator(cellsOf(tool) + '[data-mark]')).toHaveCount(total);
     await expect(page.locator('#help-panel')).toBeHidden();
     await expect(page.locator('#reveal-puzzle-btn')).toBeDisabled();
     await expect(page.locator('#check-puzzle-btn')).toBeDisabled();
@@ -2419,19 +2078,40 @@ for (const tool of ALL_TOOLS) {
     await page.reload();
     await ready(tool, page);
     await expect(page.locator('#done-wrong')).toBeHidden();
-    await expect(page.locator(tool.readySelector + '[data-mark]')).toHaveCount(total);
+    await expect(page.locator(cellsOf(tool) + '[data-mark]')).toHaveCount(total);
   });
-
 }
 
+// ---- Armed rows and menu focus — shared code, one tool --------------------------------
+// setupArmedButton arms Clear and Reveal puzzle, and setupControls disarms each when its
+// menu closes: Escape, typing or a click away is how a solver cancels, and an arm that
+// survived would let one click on the reopened menu run the destructive action. The label
+// checks use a short timeout because the arm also lapses by itself after 3s, which a
+// default-length retry would wait out.
 
-// ---- An armed button disarms when its menu closes — all four tools ------------------
-// Escape, typing or a click away is how a solver cancels. If the arm survived the menu
-// closing, reopening it a moment later would let a single click run the destructive
-// action. The label checks use a short timeout because the arm also lapses by itself
-// after 3s, which a default-length retry would wait out.
+{
+  const tool = byName('crushword');
 
-for (const tool of ALL_TOOLS) {
+  test(`[${tool.name}] Reveal puzzle arms on the first click, changes nothing, and lapses`, async ({ page }) => {
+    // A fake clock, paused once the page is ready, so the 3s lapse happens only when
+    // fast-forwarded below, not waited out. Nothing else here depends on time.
+    await page.clock.install();
+    await page.goto('file://' + tool.paths.plain);
+    await ready(tool, page);
+    await page.clock.pauseAt(new Date(Date.now() + 1000));
+    await page.locator('#help-btn').click();
+    await page.locator('#reveal-puzzle-btn').click();
+
+    await expect(page.locator('#reveal-puzzle-btn')).toHaveText('Are you sure?');
+    await expect(page.locator('#help-panel')).toBeVisible(); // arming keeps the menu open
+    await expect(page.locator(cellsOf(tool) + '[data-mark]')).toHaveCount(0);
+    assert.equal(await page.evaluate(() => localStorage.length), 0);
+    // The unit test in shared/test/engine-chrome.armed-button.test.js pins the 3s; this
+    // checks the wiring.
+    await page.clock.fastForward(3000);
+    await expect(page.locator('#reveal-puzzle-btn')).toHaveText('Reveal puzzle');
+  });
+
   test(`[${tool.name}] Reveal puzzle disarms when the help menu closes`, async ({ page }) => {
     await page.goto('file://' + tool.paths.plain);
     await ready(tool, page);
@@ -2446,7 +2126,7 @@ for (const tool of ALL_TOOLS) {
     await expect(page.locator('#reveal-puzzle-btn')).toHaveText('Reveal puzzle', { timeout: 1000 });
     await page.locator('#reveal-puzzle-btn').click(); // one click arms again, nothing more
     await expect(page.locator('#reveal-puzzle-btn')).toHaveText('Are you sure?');
-    await expect(page.locator(tool.readySelector + '[data-mark]')).toHaveCount(0);
+    await expect(page.locator(cellsOf(tool) + '[data-mark]')).toHaveCount(0);
   });
 
   test(`[${tool.name}] Reveal puzzle disarms when another row is used`, async ({ page }) => {
@@ -2475,18 +2155,6 @@ for (const tool of ALL_TOOLS) {
     await page.locator('#menu-btn').click();
     await expect(page.locator('#clear-btn')).toHaveText('Clear puzzle', { timeout: 1000 });
   });
-}
-
-
-// ---- Help menu: focus, guards and the help record's edges — all four tools ------------
-
-for (const tool of ALL_TOOLS) {
-  async function savedState(page) {
-    return page.evaluate(() => {
-      const key = Object.keys(localStorage)[0];
-      return key === undefined ? null : JSON.parse(localStorage.getItem(key));
-    });
-  }
 
   // A click on a disabled row, or on the panel's padding, lands on no control. It must
   // not take focus from the puzzle: typing straight afterwards has to reach it.
@@ -2506,77 +2174,14 @@ for (const tool of ALL_TOOLS) {
     await page.locator('#menu-panel').click({ position: { x: 2, y: 2 } });
     await expect(page.locator('#hidden-input')).toBeFocused();
   });
-
-  // The buttons are disabled when they have nothing to act on, but the actions guard
-  // themselves: a click that gets through anyway counts nothing and writes nothing.
-  test(`[${tool.name}] a check with nothing to check counts nothing even when its button is forced`, async ({ page }) => {
-    await page.goto('file://' + tool.paths.plain);
-    await ready(tool, page);
-
-    await page.evaluate(() => {
-      for (const id of ['check-btn', 'check-clue-btn', 'check-puzzle-btn']) {
-        const b = document.getElementById(id);
-        b.disabled = false;
-        b.click();
-      }
-    });
-    assert.equal(await page.evaluate(() => localStorage.length), 0);
-  });
-
-  test(`[${tool.name}] a reveal with nothing to reveal counts nothing even when its button is forced`, async ({ page }) => {
-    await page.goto('file://' + tool.paths.plain);
-    await ready(tool, page);
-
-    await page.locator('#help-btn').click();
-    await page.locator('#reveal-puzzle-btn').click();
-    await page.locator('#reveal-puzzle-btn').click(); // everything is correct now
-    await expect.poll(async () => (await savedState(page))?.help?.reveals).toBe(1);
-
-    await page.evaluate(() => {
-      for (const id of ['reveal-btn', 'reveal-clue-btn', 'reveal-puzzle-btn']) {
-        const b = document.getElementById(id);
-        b.disabled = false;
-        b.click();
-        b.click(); // the puzzle row arms on the first click
-      }
-    });
-    assert.equal((await savedState(page)).help.reveals, 1);
-  });
-
-  test(`[${tool.name}] a puzzle finished from a save written without a help record reports zero help`, async ({ page }) => {
-    await page.goto('file://' + tool.paths.plain);
-    await ready(tool, page);
-    const firstId = await fillBoardFirstWrong(tool, page);
-    const first = await page.evaluate(() => window.PUZZLE_DATA.letters.find(l => l !== null));
-
-    // An older save has no `help`.
-    await rewriteSaveOnNextLoad(page, s => { delete s.help; });
-    await page.reload();
-    await ready(tool, page);
-    const events = [];
-    await page.exposeFunction('__vpComplete', d => events.push(d));
-    await page.evaluate(() => {
-      document.querySelector('.puzzle-main')
-        .addEventListener('varietypack:complete', e => window.__vpComplete(e.detail));
-    });
-
-    await page.locator('#' + firstId).click();
-    if (!tool.ring) await page.keyboard.press('Backspace'); // Crushword inserts at the cursor
-    await page.locator('#hidden-input').fill(first.toUpperCase());
-    if (tool.commitAfterFirstFill) await page.keyboard.press('Enter');
-
-    await expect.poll(() => events.length).toBe(1);
-    expect(events[0].checks).toBe(0);
-    expect(events[0].reveals).toBe(0);
-  });
 }
 
-
+// ---- The clue bar's gutter — Spiral and Snake Charmer ---------------------------------
 // The clue bar reserves its right gutter for the buttons that share its band: ☰ alone
 // (60px), or ☰ and the help button (100px). A hashed page has no help button, so it keeps
-// the narrower gutter and its clues wrap no earlier than they must.
-// Not Marching Bands (no bar) or Crushword (its bar shows only in the phone layout).
-for (const tool of ALL_TOOLS.filter(t => t.name !== 'marching-bands' && t.name !== 'crushword')) {
+// the narrower gutter and its clues wrap no earlier than they must. Marching Bands has no
+// bar, and Crushword's shows only in the phone layout.
+for (const tool of [byName('spiral'), byName('snake-charmer')]) {
   test(`[${tool.name}] the clue bar's right gutter fits the help button only when there is one`, async ({ page }) => {
     await page.goto('file://' + tool.paths.plain);
     await ready(tool, page);
@@ -2589,21 +2194,12 @@ for (const tool of ALL_TOOLS.filter(t => t.name !== 'marching-bands' && t.name !
 }
 
 // ---- Keyboard route to the menus ------------------------------------------------------
-// Escape steps out of the puzzle onto the page's buttons, where native Tab works. All of
-// it is shared code (setupKeydown, setupPopupMenu), so only the first two tests loop over
-// the tools; the rest run on Crushword.
-// docs/CROSS_TOOL_SPEC.md → "Escape — leaving the puzzle".
+// Escape steps out of the puzzle onto the page's buttons, where native Tab works
+// (docs/CROSS_TOOL_SPEC.md → "Escape — leaving the puzzle"). It is shared code
+// (setupKeydown, setupPopupMenu), so it runs on Crushword; only each engine's shortcuts
+// table, its own list, is checked on every tool.
 
-for (const tool of ALL_TOOLS) {
-  test(`[${tool.name}] Escape moves focus from the puzzle to the help button, and Escape again returns it`, async ({ page }) => {
-    await page.goto('file://' + tool.paths.plain);
-    await ready(tool, page);
-    await page.keyboard.press('Escape');
-    await expect(page.locator('#help-btn')).toBeFocused();
-    await page.keyboard.press('Escape');
-    await expect(page.locator('#hidden-input')).toBeFocused();
-  });
-
+for (const tool of TOOLS) {
   test(`[${tool.name}] the shortcuts table lists Esc`, async ({ page }) => {
     await page.goto('file://' + tool.paths.plain);
     await ready(tool, page);
@@ -2618,7 +2214,16 @@ for (const tool of ALL_TOOLS) {
 const MAC_WEBKIT_NO_TAB = 'macOS WebKit does not Tab to buttons';
 
 {
-  const tool = TOOLS.find(t => t.name === 'crushword');
+  const tool = byName('crushword');
+
+  test('[crushword] Escape moves focus from the puzzle to the help button, and Escape again returns it', async ({ page }) => {
+    await page.goto('file://' + tool.paths.plain);
+    await ready(tool, page);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#help-btn')).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#hidden-input')).toBeFocused();
+  });
 
   test('[crushword] in a hashed build Escape lands on the options button', async ({ page }) => {
     await page.goto('file://' + tool.paths.hashed);

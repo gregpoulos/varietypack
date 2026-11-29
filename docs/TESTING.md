@@ -36,6 +36,7 @@ cheapest layer that can catch what you changed:
 | Behavior in one tool or its studio editor | `npm run test:e2e:tool -- <tool>` | a short wait |
 | `shared/` or common engine code | `npm run test:e2e:quick` (all of Chromium) | the slowest local option |
 | Pointer, focus, soft keyboard, layout or CSS | `npm run test:e2e:tool -- <tool> --project=webkit`, then `--project=firefox` | a short wait each |
+| The phone layout (`shared/phone.css`, `shared/engine-phone.mjs`, a tool's phone wiring) | `npx playwright test --project=mobile-chromium`, then `--project=mobile-webkit` | a short wait each |
 | Documentation only | `npm test` | seconds |
 | Before merging a change to page behavior, layout or `shared/` | `npm run test:e2e:mac`, then `npm run test:e2e:linux` | the slowest option |
 
@@ -57,9 +58,13 @@ It differs from macOS WebKit where the OS decides behavior (Tabbing onto buttons
 For a focus or keyboard change, also run
 `npm run test:e2e:linux -- --project=webkit -g "<test name>"`.
 
-`npm run test:e2e:tool` runs the tool's own specs plus its share of
-`e2e/shared.spec.js` (most of the desktop tests, run once per tool with the title
-prefixed `[<tool>]`). It passes other Playwright flags through.
+`npm run test:e2e:tool` runs the tool's own specs (`<tool>.spec.js` and
+`studio-<tool>.spec.js`) plus its share of the specs that run once per tool with the
+title prefixed `[<tool>]`: `e2e/shared.spec.js` (most of the desktop tests) and
+`e2e/studio.spec.js` (what every studio editor does). It passes other Playwright flags
+through. It runs desktop projects only: for a tool's phone tests, run `npx playwright
+test --project=mobile-chromium -g <tool>`, which selects them by name (see "Writing an
+e2e test" for the rule that keeps every title naming its tool).
 
 ## CI
 
@@ -92,17 +97,31 @@ focus or soft-keyboard behavior: WebKit is not redundant (see
 WebKit.
 
 **Phone layouts.** The `mobile-webkit` and `mobile-chromium` projects run only
-`e2e/mobile.spec.js`, `e2e/phone.spec.js` (the phone solving view's behavior,
-which only a touch-first device gets), `e2e/landscape-phone.spec.js` (the
-landscape arrangement, by resizing the viewport inside the phone projects) and
-`e2e/zoom-phone.spec.js` (grid zoom and pan; its pinch and drag are synthetic pointer
-events, and emulated WebKit is advisory for gestures). They
-check layout properties under real phone descriptors, and known breakage is recorded as `test.fail()` entries in
-the `KNOWN_FAILURES` table in `e2e/mobile.spec.js`; delete an entry when
-Playwright reports it "expected to fail, but passed". To look at phone layouts
-while working, run `npm run capture:mobile [-- <yaml-or-dir>...]` and open the
-PNGs it prints (it also takes a landscape shot of each page). Neither reaches a
-real soft keyboard or IME (see CROSS_TOOL_SPEC → "Known limitation (touch)"), and Playwright's WebKit is not iOS Safari.
+`e2e/mobile.spec.js` (layout properties under real phone descriptors),
+`e2e/phone.spec.js` (the phone solving view's behavior, which only a touch-first device
+gets), `e2e/landscape-phone.spec.js` (the landscape arrangement, by resizing the
+viewport inside the phone projects) and `e2e/zoom-phone.spec.js` (grid zoom and pan; its
+pinch and drag are synthetic pointer events, and emulated WebKit is advisory for
+gestures). To record a known failure, mark that case `test.fail(condition, reason)`;
+Playwright reports it once it starts passing. To look at phone layouts while working,
+run `npm run capture:mobile [-- <yaml-or-dir>...]` and open the PNGs it prints (it also
+takes a landscape shot of each page). Neither reaches a real soft keyboard or IME (see
+CROSS_TOOL_SPEC → "Known limitation (touch)"), and Playwright's WebKit is not iOS
+Safari.
+
+**Writing an e2e test.** These keep the suite fast, quiet and trustworthy:
+
+- Stay off the network. A link a test follows goes to a stub (`stubExampleCom`), so the
+  suite passes offline and never waits on someone else's server.
+- Don't wait out a timer to see whether something happens. The completion event fires
+  inside the action that solves the board, so after that action one read of
+  `recordCompletions` is final. A fixed wait is only for a time window the page defines
+  itself (a double-tap, the zoom's stray-click window).
+- Take an answer, or a wrong letter for a cell, from the page's data (`answers`), not
+  from what a fixture happens to hold.
+- Name the tool in every title in `e2e/shared.spec.js` and the phone specs, starting a
+  test that runs on one tool with `[<tool>]`: `npm run test:e2e:tool` and the phone
+  specs' `-g <tool>` select a tool's tests by it.
 
 **README screenshots.** `npm run capture:readme` regenerates `docs/images/<kind>.png` from the examples in the default theme. Run it when a page's look changes and review the images before committing; they are not regenerated on publish, because fonts and rendering vary by machine and every publish would then rewrite them.
 
@@ -130,11 +149,40 @@ variants.
 
 ### Helpers
 
-Shared test helpers live in three files; use them instead of copying. `test/helpers.js`
+Shared test helpers live in five files; use them instead of copying. `test/helpers.js`
 holds the CLI and build helpers (`runCli`, `tmpDir` with exit cleanup, `puzzleDataOf`,
-`buildPuzzleFile`). `studio/test/helpers.js` holds the model-test helpers (`deepFreeze`,
-`commandRunner`). `e2e/helpers.js` holds the Playwright helpers: board solving, studio
-page setup and downloads, and `buildVariant` for a fixture edited and rebuilt.
+and `buildPuzzleFile`, which keeps a fixture's build warnings out of the output unless a
+test asks for them). `studio/test/helpers.js` holds the studio's model-test helpers and
+small fixtures. `e2e/helpers.js` holds the puzzle pages' Playwright helpers: `fillBoard`
+(any tool's board, with its answers or others), `answers`, `recordCompletions`,
+`readSave` and `clickHelpRow`, and `buildPuzzle`, `buildVariant` and `buildWithClues`
+for a constructed puzzle or a fixture edited and rebuilt. `e2e/mobile.js` holds the
+phone projects, their fixtures and the layout probes the phone specs share, and
+`e2e/studio-helpers.js` the studio's helpers, with the `test` its specs use.
+
+## The studio's tests
+
+Where a studio test goes depends on what it covers:
+
+- **The core or a model module** (`studio/src/core/`, `studio/src/model/<module>.js`,
+  plain CommonJS so `node:test` covers them): `studio/test/core.test.js`, or
+  `model-<module>.test.js` with the module's name in kebab case.
+- **The studio's own build** (`studio/build.js`): the file for its concern, `parity`
+  (the bundled build path against Node's), `bundle-guard`, `page` (the built page) or
+  `studio-css` (the stylesheet).
+- **What every kind module does the same way**, through arguments of its own (the
+  contract at the top of `studio/src/model/kinds/spiral.js`):
+  `studio/test/model-kinds.test.js`, a table over the kinds, so a new kind adds a row.
+  What a kind does differently is in `model-<kind>.test.js`, and importing then
+  exporting every example and fixture in `model-roundtrip.test.js`.
+- **What every editor does**, in the page: `e2e/studio.spec.js`, as one test per kind
+  (titled `[<kind>]`) over its `EDITORS` table, with the chrome the editors share.
+  What only one editor does is in `e2e/studio-<kind>.spec.js`.
+- **The other screens**: `e2e/studio-drafts.spec.js` (the start screen and drafts),
+  `-export`, `-history` (the address) and `-yaml` (YAML mode and Test-solve).
+
+Studio specs take `test` from `e2e/studio-helpers.js`, which serves one studio build
+per worker as the `baseURL`, so `page.goto('/')` opens the studio.
 
 ## Reproducing a CI failure on Linux
 
@@ -166,11 +214,14 @@ it: `shared/test/` for the shared library and build path (`normalize`,
 test before an e2e one. Each layer above tests only what it adds, its wiring,
 once, never the behavior's cases again: a tool validator doesn't re-run
 `validateEntry`'s cases, and a CLI command doesn't re-run `buildOneFile`'s
-overwrite check. A home is a code path, not a behavior name: before deleting a
-test as covered elsewhere, confirm the surviving test executes the same function
-(a dedupe once dropped `--help` coverage for commands that turned out to
-hand-roll their own check). When a refactor moves a behavior's home, move its
-tests with it and delete the copies left behind.
+overwrite check. A bug fix follows the same rule: a fix to a pure rule (a kind
+module's command, a key the Crushword editor handles) is tested where the rule
+lives, and adds an e2e test only if it also changed how the page reaches the rule.
+A home is a code path, not a behavior name: before deleting a test as covered
+elsewhere, confirm the surviving test executes the same function (a dedupe once
+dropped `--help` coverage for commands that turned out to hand-roll their own
+check). When a refactor moves a behavior's home, move its tests with it and
+delete the copies left behind.
 
 **Behavioral contracts, not implementation snapshots.** Before writing an
 assertion, ask: *would a correct reimplementation break this test?* If yes, it's

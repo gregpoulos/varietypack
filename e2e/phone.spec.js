@@ -19,7 +19,10 @@ const fs   = require('fs');
 const {
   TOOL_FIXTURES, LONG_CLUE, MUDDLED_CW, BAR_TEXT, buildClueVariant, dismissIntro, scrollFlush,
 } = require('./mobile');
-const { findCrushwordCell, solveCrushwordBoard, solveRingBoard, buildVariant } = require('./helpers');
+const {
+  answers, buildPuzzle, buildVariant, buildWithClues, fillBoard, findCrushwordCell, SNAKE_CHARMER_LONG_ENTRY,
+  stubExampleCom, writeFrameHost,
+} = require('./helpers');
 const { startServer } = require('./studio-server');
 
 // Where each tool shows the active direction, mode or loop: the toggle's active segment
@@ -52,25 +55,10 @@ test.beforeAll(() => {
   }
   // Crushword with every clue the same long text, so only the entry tells two apart.
   const cw = TOOL_FIXTURES.find(f => f.tool === 'crushword');
-  const sameClues = v => {
-    if (Array.isArray(v)) return v.map(sameClues);
-    if (v === null || typeof v !== 'object') return v;
-    return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, k === 'clue' ? LONG_CLUE : sameClues(x)]));
-  };
-  htmlPaths['crushword-same'] = buildVariant(cw.yamlPath, sameClues, 'crushword-same', tmpDir);
-  // Snake Charmer with an entry longer than the ring (8 cells): its last two cells are
-  // its first two ring positions again, in the second loop.
-  fs.writeFileSync(path.join(tmpDir, 'snake-charmer-long-entry.yaml'), [
-    'kind: snake-charmer',
-    'title: Long entry',
-    'entries:',
-    '  - { clue: "Ten cells", answer: ABCDEFGHAB }',
-    '  - { clue: "Three cells", answer: CDE }',
-    '  - { clue: "Three more", answer: FGH }',
-  ].join('\n'));
-  htmlPaths['snake-charmer-long-entry'] = path.join(tmpDir, 'snake-charmer-long-entry.html');
-  buildPuzzleFile(path.join(tmpDir, 'snake-charmer-long-entry.yaml'),
-    htmlPaths['snake-charmer-long-entry']);
+  htmlPaths['crushword-same'] = buildWithClues(cw.yamlPath, () => LONG_CLUE, 'crushword-same', tmpDir);
+  // Snake Charmer with an entry longer than the ring: its last two cells are its first
+  // two ring positions again, in the second loop.
+  htmlPaths['snake-charmer-long-entry'] = buildPuzzle(SNAKE_CHARMER_LONG_ENTRY, 'snake-charmer-long-entry', tmpDir);
   // Marching Bands with a link in row 1's first clue.
   htmlPaths['marching-bands-link'] = buildVariant(TOOL_FIXTURES.find(f => f.tool === 'marching-bands').yamlPath, mb => {
     mb.rows[0].entries[0].clue = 'See [this page](https://example.com/) first';
@@ -125,9 +113,8 @@ async function tapMiddleCell(page) {
 
 // Solves the board, then closes the congrats dialog. Marching Bands' solve types from
 // the first cell, active at load (a tap on it would switch to band mode).
-async function solveAndClose(page, tool) {
-  if (tool === 'crushword') await solveCrushwordBoard(page);
-  else await solveRingBoard(page);
+async function solveAndClose(page) {
+  await fillBoard(page);
   await expect(page.locator('#congrats-dialog')).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.locator('#congrats-dialog')).toBeHidden();
@@ -137,7 +124,7 @@ async function solveAndClose(page, tool) {
 // most of the board.
 test('[crushword] the congrats card\'s buttons fit and are tappable; View puzzle closes it on the solved board', async ({ page }) => {
   await load(page, 'crushword');
-  await solveCrushwordBoard(page);
+  await fillBoard(page);
   const dialog = page.locator('#congrats-dialog');
   await expect(dialog).toBeVisible();
   // Measured once the card's pop-in, which scales it up from 85%, has finished.
@@ -602,7 +589,7 @@ test('[marching-bands] in band mode, ▸ steps along the band, not spatially', a
 // carry their own.
 test('[marching-bands] ▸ leaves the active cell where it is once the board is solved', async ({ page }) => {
   await load(page, 'marching-bands');
-  await solveAndClose(page, 'marching-bands');
+  await solveAndClose(page);
   const n = await page.evaluate(() => window.PUZZLE_DATA.size);
   await page.locator('#cell-' + (n + 2)).tap();
   await expect(page.locator('#cell-' + (n + 2))).toHaveClass(/\bactive-cell\b/);
@@ -629,8 +616,7 @@ for (const tool of ['crushword', 'marching-bands']) {
     const grid = await box(page, '#puzzle-svg');
     const bar = await box(page, '#solve-bar');
     const top = await box(page, '.solve-top');
-    if (tool === 'crushword') await solveCrushwordBoard(page, { toTyped: ch => (ch.toLowerCase() === 'a' ? 'B' : 'A') });
-    else await solveRingBoard(page, { wrong: 'z' });
+    await fillBoard(page, (await answers(page)).map(cell => cell && 'z'));
     const banner = page.locator('#done-wrong');
     await expect(banner).toBeVisible();
     expect(await box(page, '#puzzle-svg')).toEqual(grid);
@@ -742,6 +728,7 @@ test.describe('marching-bands clue navigator', () => {
   // The list's own tap handler runs in the capture phase, ahead of the group's; a link
   // still opens on its own there, as onClueClick lets it everywhere.
   test('a tap on a link in a list clue opens it and leaves the list open', async ({ page, context }) => {
+    await stubExampleCom(context);
     await load(page, 'marching-bands-link');
     await page.locator('#drawn-kb [data-key="."]').tap();           // band mode, so a jump would show
     await page.locator('#clues-btn').tap();
@@ -888,7 +875,7 @@ test.describe('crushword', () => {
 
   test('a drawn letter, ⌫ or an arrow changes nothing once the board is solved', async ({ page }) => {
     await load(page, 'crushword');
-    await solveAndClose(page, 'crushword');
+    await solveAndClose(page);
     const before = await allLetters(page);
     const dir = page.locator(SWITCH_STATE.crushword);
     const dirBefore = await dir.textContent();
@@ -1225,29 +1212,17 @@ test.describe('crushword', () => {
 test.describe('embedded in an auto-sizing frame', () => {
   let host;
   test.beforeAll(async () => {
-    fs.writeFileSync(path.join(tmpDir, 'host.html'), `<!doctype html><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<iframe id="puzzle" style="width:100%;height:300px;border:0;display:block"></iframe>
-<script>
-  var frame = document.getElementById('puzzle');
-  frame.src = new URLSearchParams(location.search).get('p');
-  window.__heights = [];
-  addEventListener('message', function (e) {
-    if (!e.data || e.data.type !== 'varietypack:resize') return;
-    window.__heights.push(e.data.height);
-    frame.style.height = e.data.fill ? '100svh' : e.data.height + 'px';
-  });
-</script>`);
+    writeFrameHost(tmpDir, 300);
     host = await startServer(tmpDir);
   });
   test.afterAll(async () => { await host.close(); });
 
-  test('the frame is one screen high, the view fits it, and the height settles', async ({ page }) => {
+  test('[crushword] the frame is one screen high, the view fits it, and the height settles', async ({ page }) => {
     await page.goto(`${host.url}host.html?p=crushword.html`);
     const frame = page.frameLocator('#puzzle');
     // The frame must be in the phone layout, or a settled height proves nothing.
     await expect(frame.locator('#solve-view')).toBeVisible();
-    const heights = () => page.evaluate(() => window.__heights.slice());
+    const heights = () => page.evaluate(() => window.__resizes.map(m => m.height));
     await expect.poll(async () => (await heights()).length).toBeGreaterThan(0);
     // A growing page posts a new height every round; a settled one stops posting.
     let count;

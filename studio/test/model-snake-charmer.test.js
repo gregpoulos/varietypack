@@ -1,10 +1,11 @@
 'use strict';
 
+// The Snake Charmer kind module's own rules. What every kind does the same way is in
+// model-kinds.test.js.
 const { test } = require('node:test');
 const assert   = require('node:assert/strict');
 const sc       = require('../src/model/kinds/snake-charmer');
-const { StructureError } = require('../src/model/errors');
-const { commandRunner } = require('./helpers');
+const { commandRunner, structureError } = require('./helpers');
 
 // Ring ABCDEFGH (N = 8), five entries over 16 positions; the third, GHAB, straddles the
 // lap boundary.
@@ -18,6 +19,8 @@ const puzzle = () => ({
 const imp = (p = puzzle()) => sc.fromYaml(p);
 const run = commandRunner(sc);
 
+// ── new, import, export ─────────────────────────────────────────────────────
+
 test('newModel: a blank ring and one entry over both laps; the shape is kept', () => {
   const m = sc.newModel({ cells: 16 });
   assert.equal(m.ring.length, 16);
@@ -25,7 +28,6 @@ test('newModel: a blank ring and one entry over both laps; the shape is kept', (
   assert.deepEqual(m.cut.starts, [0]);
   assert.equal(m.shape, null);
   assert.equal(sc.newModel({ cells: 48, shape: 'turn' }).shape, 'turn');
-  assert.deepEqual(sc.sizeFields, [{ name: 'cells', label: 'Cells per lap', min: 8, max: 120, step: 2, default: 48 }]);
 });
 
 test('fromYaml: starts come from cumulative lengths and positionsOf wraps the lap boundary', () => {
@@ -40,26 +42,21 @@ test('fromYaml: starts come from cumulative lengths and positionsOf wraps the la
 });
 
 test('fromYaml: a lap conflict keeps lap 1 and warns with both entries', () => {
-  const p = puzzle(); p.entries[4].answer = 'EFGX';
+  const p = puzzle();
+  p.entries[4].answer = 'EFGX';
   const { model, warnings } = imp(p);
   assert.equal(model.ring[7], 'h');
   assert.deepEqual(warnings, ['Ring cell 8: kept "H" from entry 3 (lap 1), discarded "X" from entry 5 (lap 2)']);
 });
 
-test('fromYaml: an odd total and muddled entries throw StructureErrors', () => {
-  const odd = puzzle(); odd.entries[4].answer = 'EFG';
-  assert.throws(() => imp(odd), (e) => e instanceof StructureError && /odd number of cells \(15\)/.test(e.message));
-  const mud = puzzle(); delete mud.entries[0].answer; mud.entries[0].length = 3;
-  assert.throws(() => imp(mud), (e) => e instanceof StructureError && /without answers/.test(e.message));
-});
-
-test('fromYaml: files that are not shaped like puzzles throw StructureErrors', () => {
-  assert.throws(() => sc.fromYaml({ kind: 'snake-charmer', title: 'T' }), StructureError);
-  assert.throws(() => sc.fromYaml({ kind: 'snake-charmer', title: 'T', entries: [] }), (e) => e instanceof StructureError && /no cells/.test(e.message));
-  const clue = puzzle(); clue.entries[0].clue = 7;
-  assert.throws(() => imp(clue), StructureError);
-  const letterless = puzzle(); letterless.entries[0].answer = '—';
-  assert.throws(() => imp(letterless), (e) => e instanceof StructureError && /at least one letter/.test(e.message));
+test('fromYaml: an odd total, no cells at all, or an unknown shape throw a StructureError', () => {
+  const odd = puzzle();
+  odd.entries[4].answer = 'EFG';
+  assert.throws(() => imp(odd), structureError(/odd number of cells \(15\)/));
+  assert.throws(() => imp({ kind: 'snake-charmer', title: 'T', entries: [] }), structureError(/no cells/));
+  assert.throws(() => imp({ ...puzzle(), shape: 'hexagon' }), structureError(/shape/));
+  assert.throws(() => imp({ ...puzzle(), shape: 7 }), structureError(/shape/));
+  assert.equal(imp({ ...puzzle(), shape: 'turn' }).model.shape, 'turn');
 });
 
 test('fromYaml: a one-sided circle is completed with a warning naming the entry', () => {
@@ -77,16 +74,16 @@ test('toYaml: circles are written on both laps, and shape only when present', ()
   const out = sc.toYaml(imp(p).model);
   assert.deepEqual(out.entries[0].styles, { circle: [1] });
   assert.deepEqual(out.entries[2].styles, { circle: [3] });
-  assert.ok(!('shape' in out));
   assert.deepEqual(Object.keys(out), ['kind', 'title', 'entries']);
-  const out2 = sc.toYaml(imp({ ...puzzle(), shape: 'stadium' }).model);
-  assert.equal(out2.shape, 'stadium');
-  assert.deepEqual(Object.keys(out2), ['kind', 'title', 'shape', 'entries']);
+  const shaped = sc.toYaml(imp({ ...puzzle(), shape: 'stadium' }).model);
+  assert.equal(shaped.shape, 'stadium');
+  assert.deepEqual(Object.keys(shaped), ['kind', 'title', 'shape', 'entries']);
 });
 
+// ── commands ────────────────────────────────────────────────────────────────
+
 test('insertCell shifts the starts in both laps and keeps a straddling entry', () => {
-  const { model } = imp();
-  const next = run(model, 'insertCell', 4);
+  const next = run(imp().model, 'insertCell', 4);
   assert.deepEqual(next.cut.starts, [0, 3, 7, 11, 13]);
   assert.deepEqual(sc.positionsOf(next, 2), [7, 8, 9, 10]);   // GH | AB, still across the boundary (N is now 9)
   assert.equal(next.ring.length, 9);
@@ -99,8 +96,7 @@ test('insertCell and deleteCell use the given index and keep circles on their ce
   const ins = run(m, 'insertCell', 2);
   assert.deepEqual(ins.cut.starts, [0, 4, 7, 11, 14]);
   assert.deepEqual(ins.circles, [6]);
-  const del = run(m, 'deleteCell', 2);
-  assert.deepEqual(del.circles, [4]);
+  assert.deepEqual(run(m, 'deleteCell', 2).circles, [4]);
 });
 
 test('toggleBreak at position N creates two entries starting on the same ring cell', () => {
@@ -109,41 +105,23 @@ test('toggleBreak at position N creates two entries starting on the same ring ce
   assert.deepEqual(next.cut.starts, [0, 3, 6, 8, 10, 12]);
   assert.deepEqual(sc.coincidentStarts(next), [0]);
   assert.deepEqual(sc.coincidentStarts(model), []);
-  const back = run(next, 'toggleBreak', 8);
-  assert.deepEqual(back.cut.starts, [0, 3, 6, 10, 12]);
+  assert.deepEqual(run(next, 'toggleBreak', 8).cut.starts, [0, 3, 6, 10, 12]);
 });
 
-test('toggleBreak: removing a break orphans its clue, and 0 and out-of-range do nothing', () => {
+test('toggleBreak: removing a break orphans its clue; 0 and out of range return the model itself', () => {
   const { model } = imp();
-  const next = run(model, 'toggleBreak', 10);
-  assert.deepEqual(next.orphans.map(o => [o.clue, o.from]), [['e4', 'entry 4']]);
-  assert.deepEqual(run(model, 'toggleBreak', 0), model);
-  assert.deepEqual(run(model, 'toggleBreak', 16), model);
+  assert.deepEqual(run(model, 'toggleBreak', 10).orphans.map(o => [o.clue, o.from]), [['e4', 'entry 4']]);
+  assert.equal(run(model, 'toggleBreak', 0), model);
+  assert.equal(run(model, 'toggleBreak', 16), model);
 });
 
-test('other commands: setShape, setClue, setDisplayText, setHeader, attach and discard orphans', () => {
-  const { model } = imp();
-  assert.equal(run(model, 'setShape', 'turn').shape, 'turn');
-  assert.equal(run(run(model, 'setShape', 'turn'), 'setShape', null).shape, null);
-  assert.equal(run(model, 'setClue', 3, 'new').cut.entries[3].clue, 'new');
-  assert.equal(run(model, 'setDisplayText', 0, 'A-B-C').cut.entries[0].displayText, 'A-B-C');
-  assert.equal(run(model, 'setHeader', 'author', 'Me').header.author, 'Me');
-  const orphaned = run(model, 'toggleBreak', 10);
-  const attached = run(orphaned, 'attachOrphan', orphaned.orphans[0].id, 0);
-  assert.equal(attached.cut.entries[0].clue, 'e4');
-  assert.equal(attached.orphans[0].clue, 'e1');
-  assert.deepEqual(run(orphaned, 'discardOrphan', orphaned.orphans[0].id).orphans, []);
+test('setShape sets the shape, and null clears it', () => {
+  const turned = run(imp().model, 'setShape', 'turn');
+  assert.equal(turned.shape, 'turn');
+  assert.equal(run(turned, 'setShape', null).shape, null);
 });
 
-// Identity, not equality: history.commit records a step for any result that isn't the
-// very same model, so a stale index must hand the model back untouched.
-test('setClue and setDisplayText return the model itself for an entry that does not exist', () => {
-  const { model } = imp();
-  for (const j of [-1, model.cut.entries.length, 99]) {
-    assert.equal(sc.commands.setClue(model, j, 'x'), model);
-    assert.equal(sc.commands.setDisplayText(model, j, 'X'), model);
-  }
-});
+// ── completeness ────────────────────────────────────────────────────────────
 
 test('completeness: title, empty ring cells, entries without clues, then orphans', () => {
   const blank = sc.completeness(sc.newModel({ cells: 16 })).map(d => d.message);
@@ -154,7 +132,8 @@ test('completeness: title, empty ring cells, entries without clues, then orphans
   ]);
   const { model } = imp();
   assert.deepEqual(sc.completeness(model), []);
-  let m = run(model, 'setCell', 2, ''); m = run(m, 'setCell', 3, ''); m = run(m, 'setCell', 4, '');
+  let m = model;
+  for (const k of [2, 3, 4]) m = run(m, 'setCell', k, '');
   assert.equal(sc.completeness(m)[0].message, 'Ring cells 3–5 are empty.');
   assert.equal(sc.completeness(run(model, 'setCell', 4, ''))[0].message, 'Ring cell 5 is empty.');
   const noClue = sc.completeness(run(model, 'setClue', 2, ''));
@@ -163,6 +142,24 @@ test('completeness: title, empty ring cells, entries without clues, then orphans
   const orphaned = run(model, 'toggleBreak', 10);
   assert.match(sc.completeness(orphaned).pop().message, /^Unattached clue "e4" \(from entry 4\)/);
 });
+
+test('isModel looks inside: cells, starts, entries and circles must be sound', () => {
+  const { model } = imp();
+  assert.equal(sc.isModel(model), true);
+  const bad = (patch) => assert.equal(sc.isModel({ ...model, ...patch }), false, JSON.stringify(patch).slice(0, 60));
+  bad({ shape: 'hexagon' });
+  bad({ ring: [null, ...model.ring.slice(1)] });
+  bad({ ring: ['A', ...model.ring.slice(1)] });
+  bad({ cut: { ...model.cut, entries: model.cut.entries.slice(1) } });
+  bad({ cut: { ...model.cut, starts: [1, ...model.cut.starts.slice(1)] } });
+  bad({ cut: { ...model.cut, starts: [0, 5, 3, 10, 12] } });
+  bad({ cut: { ...model.cut, starts: [0, 3, 6, 10, 99] } });
+  bad({ cut: { ...model.cut, entries: model.cut.entries.map(e => ({ id: e.id })) } });
+  bad({ circles: ['x'] });
+  bad({ circles: [99] });
+});
+
+// ── navigation helpers the editor uses ──────────────────────────────────────
 
 test('navigation helpers: wrap at both ends, Tab jumps, and | at the caret', () => {
   const { model } = imp();                                   // 16 positions, starts [0,3,6,10,12]
@@ -175,34 +172,4 @@ test('navigation helpers: wrap at both ends, Tab jumps, and | at the caret', () 
   assert.deepEqual(sc.breakAtCaret(model, 9), { index: 9 });
   assert.deepEqual(sc.breakAtCaret(model, 0), { message: 'Entry 1 always starts at the first cell of lap 1.' });
   assert.equal(sc.entryAtPosition(model, 9), 2);
-});
-
-// ── robustness ──────────────────────────────────────────────────────────────
-
-test('fromYaml: a shape that is not one of the four throws a StructureError', () => {
-  assert.throws(() => imp({ ...puzzle(), shape: 'hexagon' }), (e) => e instanceof StructureError && /shape/.test(e.message));
-  assert.throws(() => imp({ ...puzzle(), shape: 7 }), StructureError);
-  assert.equal(imp({ ...puzzle(), shape: 'turn' }).model.shape, 'turn');
-});
-
-test('attachOrphan with an entry that no longer exists changes nothing', () => {
-  const { model } = imp();
-  const orphaned = run(model, 'toggleBreak', 10);
-  assert.deepEqual(run(orphaned, 'attachOrphan', orphaned.orphans[0].id, 99), orphaned);
-});
-
-test('isModel looks inside: cells, starts, entries and circles must be sound', () => {
-  const { model } = imp();
-  assert.equal(sc.isModel(model), true);
-  assert.equal(sc.isModel({ ...model, cut: { ...model.cut, entries: model.cut.entries.slice(1) } }), false);
-  assert.equal(sc.isModel({ ...model, cut: { ...model.cut, starts: [1, ...model.cut.starts.slice(1)] } }), false);
-  assert.equal(sc.isModel({ ...model, shape: 'hexagon' }), false);
-  const bad = (patch) => assert.equal(sc.isModel({ ...model, ...patch }), false, JSON.stringify(patch).slice(0, 60));
-  bad({ ring: [null, ...model.ring.slice(1)] });
-  bad({ ring: ['A', ...model.ring.slice(1)] });
-  bad({ cut: { ...model.cut, starts: [0, 5, 3, 10, 12] } });
-  bad({ cut: { ...model.cut, starts: [0, 3, 6, 10, 99] } });
-  bad({ cut: { ...model.cut, entries: model.cut.entries.map(e => ({ id: e.id })) } });
-  bad({ circles: ['x'] });
-  bad({ circles: [99] });
 });

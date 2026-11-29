@@ -2,15 +2,16 @@
 'use strict';
 
 // Scoped e2e run for one tool, for the edit-test loop: the tool's own specs plus that
-// tool's share of e2e/shared.spec.js, instead of the whole suite. Not a substitute for
-// the full matrix, which CI runs (docs/TESTING.md → "What to run when").
+// tool's share of the specs that loop over the tools, instead of the whole suite. Not a
+// substitute for the full matrix, which CI runs (docs/TESTING.md → "What to run when").
 //
 //   npm run test:e2e:tool -- spiral                     # Chromium
 //   npm run test:e2e:tool -- spiral --project=webkit    # any other playwright flags pass through
 //
-// shared.spec.js runs each shared contract once per tool, with the title prefixed
-// `[<tool>]`, so `-g` selects one tool's share by title. It is a separate run because
-// `-g` would also filter the tool's own specs, whose titles carry no prefix.
+// shared.spec.js runs each shared contract once per tool, and studio.spec.js each
+// editor's, with the title prefixed `[<tool>]`, so `-g` selects one tool's share by
+// title. It is a separate run because `-g` would also filter the tool's own specs, whose
+// titles carry no prefix.
 
 const fs   = require('fs');
 const path = require('path');
@@ -35,5 +36,5 @@ const own = [`${tool}.spec.js`, `studio-${tool}.spec.js`]
 
 const run = extra => spawnSync('npx', ['playwright', 'test', ...extra, ...passthrough], { stdio: 'inherit' }).status;
 const ownStatus = run(own);
-const sharedStatus = run(['e2e/shared.spec.js', '-g', `\\[${tool}\\]`]);
+const sharedStatus = run(['e2e/shared.spec.js', 'e2e/studio.spec.js', '-g', `\\[${tool}\\]`]);
 process.exit(ownStatus || sharedStatus);

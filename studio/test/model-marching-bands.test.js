@@ -1,10 +1,11 @@
 'use strict';
 
+// The Marching Bands kind module's own rules. What every kind does the same way is in
+// model-kinds.test.js.
 const { test } = require('node:test');
 const assert   = require('node:assert/strict');
 const mb       = require('../src/model/kinds/marching-bands');
-const { StructureError } = require('../src/model/errors');
-const { commandRunner } = require('./helpers');
+const { commandRunner, structureError } = require('./helpers');
 
 // A 5×5 puzzle (the validator's own minimal one): the center cell is a block.
 //   r0: A B C D E   r1: F G H I J   r2: K L # M N   r3: O P Q R S   r4: T U V W X
@@ -25,6 +26,8 @@ const puzzle = () => ({
 const imp = (p = puzzle()) => mb.fromYaml(p);
 const run = commandRunner(mb);
 
+// ── labels ──────────────────────────────────────────────────────────────────
+
 test('isCenter: only the middle cell of an odd grid', () => {
   assert.equal(mb.isCenter(5, 13), true);
   assert.equal(mb.isCenter(4, 13), false);
@@ -37,6 +40,8 @@ test('shortLabel and entryName match the solver\'s clue labels', () => {
   assert.equal(mb.entryName('bands', 0, 3), 'Band A · d');
 });
 
+// ── new, import, export ─────────────────────────────────────────────────────
+
 test('newModel: blank cells, one entry per row and band', () => {
   const m = mb.newModel({ size: 5 });
   assert.equal(m.cells.length, 25);
@@ -46,7 +51,6 @@ test('newModel: blank cells, one entry per row and band', () => {
   assert.ok([...m.rows, ...m.bands].every(c => c.starts.length === 1 && c.entries.length === 1));
   assert.equal(m.emitSize, true);
   assert.equal(m.size, 5);
-  assert.deepEqual(mb.sizeFields, [{ name: 'size', label: 'Grid size', min: 3, max: 25, default: 13 }]);
 });
 
 test('fromYaml: N = 5 gives the cells and the starts', () => {
@@ -56,7 +60,7 @@ test('fromYaml: N = 5 gives the cells and the starts', () => {
   assert.equal(model.emitSize, false);
   assert.equal(model.cells[12], '');                              // the center
   assert.equal(model.cells.slice(0, 5).join(''), 'abcde');
-  assert.equal(model.cells.slice(10, 15).join(''), 'kl' + '' + 'mn');
+  assert.equal(model.cells.slice(10, 15).join(''), 'klmn');
   assert.deepEqual(model.rows[2].starts, [0, 2]);
   assert.deepEqual(model.bands[0].starts, [0, 5, 9, 13]);
   assert.deepEqual(model.bands[1].starts, [0, 3, 5, 7]);
@@ -76,32 +80,29 @@ test('fromYaml/toYaml: a bottom-edge band rebus spelled backward agrees, and kee
 });
 
 test('fromYaml: a row/band conflict keeps the row and warns with both names', () => {
-  const p = puzzle(); p.bands[0].entries[1].answer = 'JNSZ';       // band A position 8 is cell (5,5): row letter X
+  const p = puzzle();
+  p.bands[0].entries[1].answer = 'JNSZ';       // band A position 8 is cell (5,5): row letter X
   const { model, warnings } = imp(p);
   assert.equal(model.cells[24], 'x');
   assert.deepEqual(warnings, ['Cell (5, 5): kept "X" from Row 5 · b, discarded "Z" from Band A · b']);
 });
 
 test('fromYaml: counts and sums that do not tile throw StructureErrors', () => {
-  const badBand = puzzle(); badBand.bands[0].entries[3].answer = 'OK';
-  assert.throws(() => imp(badBand), (e) => e instanceof StructureError && /Band A/.test(e.message));
-  const fewRows = puzzle(); fewRows.rows.pop();
-  assert.throws(() => imp(fewRows), (e) => e instanceof StructureError && /rows/.test(e.message));
-  const badRow = puzzle(); badRow.rows[0].entries[1].answer = 'CD';
-  assert.throws(() => imp(badRow), StructureError);
-  const sizeOff = { ...puzzle(), size: 7 };
-  assert.throws(() => imp(sizeOff), (e) => e instanceof StructureError && /size/.test(e.message));
-});
-
-test('fromYaml: muddled and misshapen files throw StructureErrors', () => {
-  const mud = puzzle(); delete mud.rows[0].entries[0].answer; mud.rows[0].entries[0].length = 2;
-  assert.throws(() => imp(mud), (e) => e instanceof StructureError && /without answers/.test(e.message));
-  assert.throws(() => mb.fromYaml({ kind: 'marching-bands', title: 'T' }), StructureError);
-  assert.throws(() => mb.fromYaml({ kind: 'marching-bands', title: 'T', rows: [{}], bands: [] }), StructureError);
+  const badBand = puzzle();
+  badBand.bands[0].entries[3].answer = 'OK';
+  assert.throws(() => imp(badBand), structureError(/Band A/));
+  const fewRows = puzzle();
+  fewRows.rows.pop();
+  assert.throws(() => imp(fewRows), structureError(/rows/));
+  const badRow = puzzle();
+  badRow.rows[0].entries[1].answer = 'CD';
+  assert.throws(() => imp(badRow), structureError(/row 1 has 4 cells, so there should be 4 rows/));   // row 1 sets N
+  assert.throws(() => imp({ ...puzzle(), size: 7 }), structureError(/size/));
 });
 
 test('fromYaml: a one-sided circle is completed with a warning naming the entry', () => {
-  const p = puzzle(); p.rows[0].entries[0].styles = { circle: [1] };    // cell (1, 2); band A also covers it
+  const p = puzzle();
+  p.rows[0].entries[0].styles = { circle: [1] };    // cell (1, 2); band A also covers it
   const { model, warnings } = imp(p);
   assert.deepEqual(model.circles, [2]);
   assert.deepEqual(warnings, ['Completed the circle on cell (1, 2) (added to Band A · a)']);
@@ -116,8 +117,16 @@ test('toYaml: circles are written on both the row and the band entry; size only 
   assert.deepEqual(out.rows[0].entries[0].styles, { circle: [1] });
   assert.deepEqual(out.bands[0].entries[0].styles, { circle: [1] });
   assert.ok(!('size' in out));
-  assert.equal(mb.toYaml({ ...model, emitSize: true }).size, 5);
   assert.deepEqual(Object.keys(mb.toYaml({ ...model, emitSize: true })), ['kind', 'title', 'size', 'rows', 'bands']);
+});
+
+// ── commands ────────────────────────────────────────────────────────────────
+
+test('setCell and toggleCircle leave the center alone', () => {
+  const { model } = imp();
+  assert.equal(run(model, 'setCell', 1, 'Z').cells[0], 'z');
+  assert.equal(run(model, 'setCell', 13, 'x'), model);
+  assert.equal(run(model, 'toggleCircle', 13), model);
 });
 
 test('toggleBreak: splitting then joining a row restores one entry and orphans the joined clue', () => {
@@ -132,17 +141,11 @@ test('toggleBreak: splitting then joining a row restores one entry and orphans t
   assert.equal(resplit.rows[0].entries[1].clue, '');
 });
 
-test('toggleBreak: i = 0 and out-of-range indexes change nothing', () => {
+test('toggleBreak: i = 0 and out-of-range indexes return the model itself', () => {
   const { model } = imp();
-  assert.deepEqual(run(model, 'toggleBreak', 'rows', 0, 0), model);
-  assert.deepEqual(run(model, 'toggleBreak', 'bands', 1, 0), model);
-  assert.deepEqual(run(model, 'toggleBreak', 'rows', 0, 99), model);
-});
-
-test('setCell is a no-op on the center', () => {
-  const { model } = imp();
-  assert.deepEqual(run(model, 'setCell', 13, 'x'), model);
-  assert.equal(run(model, 'setCell', 1, 'Z').cells[0], 'z');
+  assert.equal(run(model, 'toggleBreak', 'rows', 0, 0), model);
+  assert.equal(run(model, 'toggleBreak', 'bands', 1, 0), model);
+  assert.equal(run(model, 'toggleBreak', 'rows', 0, 99), model);
 });
 
 test('resize 5 → 7: content stays top-left, a center-row break is mapped by column, band clues are orphaned', () => {
@@ -169,8 +172,7 @@ test('resize 5 → 7: content stays top-left, a center-row break is mapped by co
 });
 
 test('resize 7 → 5: removed rows orphan their clues and the new center is empty', () => {
-  let m = imp().model;
-  m = run(m, 'resize', 7);
+  let m = run(imp().model, 'resize', 7);
   m = run(m, 'setClue', 'rows', 6, 0, 'last row');
   m = run(m, 'setCell', 17, 'q');                                          // 7×7 cell (2, 2): the 5×5's center
   const next = run(m, 'resize', 5);
@@ -182,29 +184,19 @@ test('resize 7 → 5: removed rows orphan their clues and the new center is empt
   assert.equal(next.orphans.length - m.orphans.length, lost.rowClues + lost.bandClues);
 });
 
-test('resize keeps circles still on the board and drops one on the new center', () => {
-  let m = imp().model;
-  m = run(m, 'toggleCircle', 2);
-  const grown = run(m, 'resize', 7);
+test('resize keeps circles still on the board, and the new center takes none', () => {
+  const grown = run(run(imp().model, 'toggleCircle', 2), 'resize', 7);
   assert.deepEqual(grown.circles, [2]);
-  const sevenCircled = run(grown, 'toggleCircle', 25);                      // 7×7 cell (3, 3) is its center → no-op
-  assert.deepEqual(sevenCircled.circles, [2]);
+  assert.equal(run(grown, 'toggleCircle', 25), grown);                    // 7×7 cell (3, 3) is its center
 });
 
-test('other commands: setClue, setDisplayText, toggleCircle, setHeader, attach and discard orphans', () => {
+test('resize ignores a size the size field refuses, and the current size', () => {
   const { model } = imp();
-  assert.equal(run(model, 'setClue', 'bands', 1, 3, 'new').bands[1].entries[3].clue, 'new');
-  assert.equal(run(model, 'setDisplayText', 'rows', 0, 0, 'A-B').rows[0].entries[0].displayText, 'A-B');
-  assert.deepEqual(run(run(model, 'toggleCircle', 6), 'toggleCircle', 6).circles, []);
-  assert.deepEqual(run(model, 'toggleCircle', 13).circles, []);
-  assert.equal(run(model, 'setHeader', 'author', 'Me').header.author, 'Me');
-  const orphaned = run(model, 'toggleBreak', 'rows', 0, 2);
-  const attached = run(orphaned, 'attachOrphan', orphaned.orphans[0].id, 'bands', 1, 0);
-  assert.equal(attached.bands[1].entries[0].clue, 'r1b');
-  assert.equal(attached.orphans[0].clue, 'Ba');
-  assert.deepEqual(run(orphaned, 'discardOrphan', orphaned.orphans[0].id).orphans, []);
-  assert.deepEqual(run(orphaned, 'attachOrphan', orphaned.orphans[0].id, 'bands', 9, 0), orphaned);
+  for (const bad of [NaN, 2, 4.5, '7', null, undefined, 26, 30, 5]) assert.equal(run(model, 'resize', bad), model, String(bad));
+  assert.equal(run(model, 'resize', 25).size, 25);
 });
+
+// ── completeness ────────────────────────────────────────────────────────────
 
 test('completeness: title, empty cells (capped), entries without clues, then orphans', () => {
   const blank = mb.completeness(mb.newModel({ size: 5 })).map(d => d.message);
@@ -213,19 +205,28 @@ test('completeness: title, empty cells (capped), entries without clues, then orp
   assert.equal(blank[2], 'Row 1 · a has no clue.');
   assert.ok(blank.includes('Band B · a has no clue.'));
   assert.deepEqual(mb.completeness(imp().model), []);
-  const one = mb.completeness(run(imp().model, 'setCell', 1, ''))[0];
-  assert.equal(one.message, 'Cell (1, 1) is empty.');
+  assert.equal(mb.completeness(run(imp().model, 'setCell', 1, ''))[0].message, 'Cell (1, 1) is empty.');
   const orphaned = run(imp().model, 'toggleBreak', 'rows', 0, 2);
   assert.match(mb.completeness(orphaned).pop().message, /^Unattached clue "r1b" \(from Row 1 · b\)/);
 });
 
-test('isModel: shape and soundness', () => {
+test('isModel looks inside: the grid, the cuts, and circles on real non-center cells', () => {
   const { model } = imp();
   assert.equal(mb.isModel(model), true);
-  assert.equal(mb.isModel({ ...model, cells: model.cells.slice(1) }), false);
-  assert.equal(mb.isModel({ ...model, rows: model.rows.slice(1) }), false);
-  assert.equal(mb.isModel({ ...model, size: 'x' }), false);
+  assert.equal(mb.isModel({ ...model, circles: [1, 25] }), true);
+  const bad = (patch) => assert.equal(mb.isModel({ ...model, ...patch }), false, JSON.stringify(patch).slice(0, 50));
+  bad({ cells: model.cells.slice(1) });
+  bad({ rows: model.rows.slice(1) });
+  bad({ size: 'x' });
+  const cells = model.cells.slice();
+  cells[12] = 'x';
+  bad({ cells });                                                  // the center holds a letter
+  bad({ circles: [0] });                                           // ids start at 1
+  bad({ circles: [13] });                                          // the 5×5's center
+  bad({ circles: [26] });
 });
+
+// ── navigation helpers the editor uses (ids are 1-based) ────────────────────
 
 test('navigation helpers: advance, spatial moves, group steps, break at the caret', () => {
   const { model } = imp();
@@ -246,16 +247,6 @@ test('navigation helpers: advance, spatial moves, group steps, break at the care
   assert.match(mb.breakAtCaret(model, 'bands', 1).message, /top-left corner/);
 });
 
-test('entryOfCell and entryIds: which entry covers a cell, and the cells of an entry', () => {
-  const { model } = imp();
-  assert.deepEqual(mb.entryOfCell(model, 'rows', 14), { g: 2, j: 1 });
-  assert.deepEqual(mb.entryOfCell(model, 'bands', 14), { g: 1, j: 1 });
-  assert.deepEqual(mb.entryIds(model, 'bands', 1, 1), [14, 19]);
-  assert.deepEqual(mb.entryIds(model, 'rows', 0, 1), [3, 4, 5]);
-});
-
-// ── robustness ──────────────────────────────────────────────────────────────
-
 test('stepBack: the previous id along the path, and nothing before a path\'s first cell', () => {
   const { model } = imp();
   assert.equal(mb.stepBack(model, 'rows', 3), 2);
@@ -265,26 +256,10 @@ test('stepBack: the previous id along the path, and nothing before a path\'s fir
   assert.equal(mb.stepBack(model, 'bands', 1), null);             // a band's first cell: it does not wrap to the last
 });
 
-test('resize ignores a size that is not a whole number from 3 up, or is the current size', () => {
+test('entryOfCell and entryIds: which entry covers a cell, and the cells of an entry', () => {
   const { model } = imp();
-  for (const bad of [NaN, 2, 4.5, '7', null, undefined, 5]) assert.deepEqual(run(model, 'resize', bad), model, String(bad));
+  assert.deepEqual(mb.entryOfCell(model, 'rows', 14), { g: 2, j: 1 });
+  assert.deepEqual(mb.entryOfCell(model, 'bands', 14), { g: 1, j: 1 });
+  assert.deepEqual(mb.entryIds(model, 'bands', 1, 1), [14, 19]);
+  assert.deepEqual(mb.entryIds(model, 'rows', 0, 1), [3, 4, 5]);
 });
-
-test('isModel: circles are real ids (1 up, never the center) and the center cell is empty', () => {
-  const { model } = imp();
-  const bad = (patch) => assert.equal(mb.isModel({ ...model, ...patch }), false, JSON.stringify(patch).slice(0, 50));
-  bad({ circles: [0] });
-  bad({ circles: [13] });                                          // the 5×5's center
-  bad({ circles: [26] });
-  const cells = model.cells.slice(); cells[12] = 'x';
-  bad({ cells });
-  assert.equal(mb.isModel({ ...model, circles: [1, 25] }), true);
-});
-
-test('resize refuses a size above the size field\'s maximum', () => {
-  const { model } = imp();
-  assert.deepEqual(run(model, 'resize', 26), model);
-  assert.deepEqual(run(model, 'resize', 30), model);
-  assert.equal(run(model, 'resize', 25).size, 25);
-});
-

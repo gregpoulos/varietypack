@@ -18,7 +18,7 @@ const {
   TOOL_FIXTURES, LONG_CLUE, MUDDLED_CW, BAR_TEXT, buildClueVariant, dismissIntro, obstructed, LANDSCAPE,
   TABLET_LANDSCAPE,
 } = require('./mobile');
-const { solveCrushwordBoard, solveRingBoard, buildVariant } = require('./helpers');
+const { answers, buildVariant, fillBoard } = require('./helpers');
 
 const EPS = 1;
 
@@ -293,7 +293,7 @@ test.describe('strip details', () => {
     });
   }
 
-  test('a long title stays on one line and the strip keeps its height', async ({ page }) => {
+  test('[crushword] a long title stays on one line and the strip keeps its height', async ({ page }) => {
     await open(page, 'crushword-long-title', LANDSCAPE.short);
     const [title, slot, stage] = await Promise.all([
       rect(page, '.solve-title'), rect(page, '.solve-head-slot'), rect(page, '#solve-stage')]);
@@ -304,7 +304,7 @@ test.describe('strip details', () => {
   });
 
   for (const [panel, button] of [['#help-panel', '#help-btn'], ['#menu-panel', '#menu-btn']]) {
-    test(`the ${panel} opens under the strip, inside the screen`, async ({ page }) => {
+    test(`[crushword] the ${panel} opens under the strip, inside the screen`, async ({ page }) => {
       await open(page, 'crushword', LANDSCAPE.short);
       await page.locator(button).tap();
       await expect(page.locator(panel)).toBeVisible();
@@ -326,8 +326,7 @@ test.describe('strip details', () => {
     test(`[${tool}] the done-wrong banner fits the title slot and covers no clue`, async ({ page }) => {
       await open(page, tool, LANDSCAPE.short);
       const bar = await rect(page, '#solve-bar');
-      if (tool === 'crushword') await solveCrushwordBoard(page, { toTyped: ch => (ch.toLowerCase() === 'a' ? 'B' : 'A') });
-      else await solveRingBoard(page, { wrong: 'z' });
+      await fillBoard(page, (await answers(page)).map(cell => cell && 'z'));
       await expect(page.locator('#done-wrong')).toBeVisible();
       const [banner, slot] = await Promise.all([rect(page, '#done-wrong'), rect(page, '.solve-head-slot')]);
       expect(banner.left).toBeGreaterThanOrEqual(slot.left - EPS);
@@ -341,7 +340,7 @@ test.describe('strip details', () => {
     });
   }
 
-  test('the first-visit instructions fit the screen and a tap closes them', async ({ page }) => {
+  test('[crushword] the first-visit instructions fit the screen and a tap closes them', async ({ page }) => {
     await open(page, 'crushword-instructions', LANDSCAPE.short, { keepIntro: true });
     await expect(page.locator('#intro')).toBeVisible();
     const [card, v] = await Promise.all([rect(page, '.intro-card'), vp(page)]);
@@ -374,14 +373,14 @@ test.describe('Clues screen', () => {
     });
   }
 
-  test("Marching Bands' plain list spans the screen, with no keyboard", async ({ page }) => {
+  test('[marching-bands] the plain list spans the screen, with no keyboard', async ({ page }) => {
     await openList(page, 'marching-bands');
     await expect(page.locator('#drawn-kb')).toBeHidden();
     const [list, v] = await Promise.all([rect(page, '#list-pane'), vp(page)]);
     expect(list.width).toBeGreaterThanOrEqual(0.95 * v.width);
   });
 
-  test("Marching Bands' navigator fills the clue bar above the keyboard", async ({ page }) => {
+  test('[marching-bands] the navigator fills the clue bar above the keyboard', async ({ page }) => {
     await open(page, 'marching-bands', LANDSCAPE.short);
     const [nav, kb] = await Promise.all([rect(page, '#clue-navigator'), rect(page, '#drawn-kb')]);
     expect(nav.left).toBeGreaterThanOrEqual(kb.left - EPS);
@@ -390,7 +389,7 @@ test.describe('Clues screen', () => {
     expect(nav.width).toBeGreaterThanOrEqual(180);
   });
 
-  test("Crushword's bottom-row keys hold their labels", async ({ page }) => {
+  test('[crushword] the bottom-row keys hold their labels', async ({ page }) => {
     await open(page, 'crushword', LANDSCAPE.short);
     const clipped = await page.evaluate(() => [...document.querySelectorAll('#drawn-kb .kb-bottom button')]
       .filter(b => b.scrollWidth > b.clientWidth || b.scrollHeight > b.clientHeight)
@@ -398,7 +397,7 @@ test.describe('Clues screen', () => {
     expect(clipped).toEqual([]);
   });
 
-  test('back on the grid, the layout is side by side again', async ({ page }) => {
+  test('[marching-bands] back on the grid, the layout is side by side again', async ({ page }) => {
     await openList(page, 'marching-bands');
     await page.locator('#clues-btn').tap();
     await expect(page.locator('#list-pane')).toBeHidden();
@@ -442,7 +441,7 @@ test.describe('keyboard side', () => {
     });
   }
 
-  test('the row is offered only in landscape; the portrait layout ignores the preference', async ({ page }) => {
+  test('[crushword] the row is offered only in landscape; the portrait layout ignores the preference', async ({ page }) => {
     await open(page, 'crushword', LANDSCAPE.short);
     await page.locator('#menu-btn').tap();
     await page.locator('#keyboard-left-toggle-label').tap();
@@ -454,7 +453,7 @@ test.describe('keyboard side', () => {
     await expect(page.locator('#keyboard-left-toggle-label')).toBeVisible();
   });
 
-  test("Marching Bands' plain list still spans the screen with the keyboard on the left", async ({ page }) => {
+  test('[marching-bands] the plain list still spans the screen with the keyboard on the left', async ({ page }) => {
     await open(page, 'marching-bands', LANDSCAPE.short);
     await page.locator('#menu-btn').tap();
     await page.locator('#keyboard-left-toggle-label').tap();
@@ -464,7 +463,7 @@ test.describe('keyboard side', () => {
     expect(list.width).toBeGreaterThanOrEqual(0.95 * v.width);
   });
 
-  test('a fill-in list sits right of the keyboard when it is on the left', async ({ page }) => {
+  test('[crushword] a fill-in list sits right of the keyboard when it is on the left', async ({ page }) => {
     await open(page, 'crushword', LANDSCAPE.short);
     await page.locator('#menu-btn').tap();
     await page.locator('#keyboard-left-toggle-label').tap();

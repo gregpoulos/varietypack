@@ -21,9 +21,8 @@ test('skips filled entries going backward', () => {
 });
 
 test('lands on the first unfilled cell of a partly filled entry, not its first cell', () => {
-  const filled = new Set([5]);
   assert.deepEqual(step('a', 1, new Set([3, 4])), { entry: 'c', cell: 5 });
-  assert.deepEqual(step('b', 1, filled), { entry: 'c', cell: 6 });
+  assert.deepEqual(step('b', 1, new Set([5])), { entry: 'c', cell: 6 });
 });
 
 test('wraps past the end of the order', () => {

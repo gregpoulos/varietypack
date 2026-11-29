@@ -10,6 +10,12 @@ const blank = (rows = 5, cols = 5) => cw.newModel({ rows, cols });
 const at = (r, c, extra = {}) => ({ r, c, dir: 'A', pos: 0, col: 0, ...extra });
 const key = (k, mods = {}) => ({ key: k, altKey: false, shiftKey: false, ...mods });
 const cell = (m, r, c) => m.cells[r * m.cols + c];
+// A 3×3 grid with blocks at (0,1) and (2,1): the middle row is the only across entry, and
+// (1,1) is in no down entry.
+const plusGrid = () => E.apply(blank(3, 3), { calls: [{ name: 'toggleBlock', args: [0, 1] }, { name: 'toggleBlock', args: [2, 1] }] });
+// `m` with a letter in each of `cells` ([r, c] pairs).
+const filled = (m, ...cells) => E.apply(m, { calls: cells.map(([r, c]) => ({ name: 'setCell', args: [r, c, 'a'] })) });
+const where = (res) => [res.ui.r, res.ui.c, res.ui.dir];
 
 // Plays a list of steps ('x' = a letter, otherwise a key name) and returns the final {
 // model, ui }.
@@ -134,8 +140,6 @@ test('arrows skip block runs', () => {
   assert.deepEqual([res.ui.r, res.ui.c], [0, 3]);
 });
 
-const plusGrid = () => E.apply(blank(3, 3), { calls: [{ name: 'toggleBlock', args: [0, 1] }, { name: 'toggleBlock', args: [2, 1] }] });
-
 test('"." toggles the direction, but only when the cell has an entry the other way', () => {
   assert.equal(E.pressKey(blank(), at(0, 0), key('.')).ui.dir, 'D');
   assert.equal(E.pressKey(plusGrid(), at(1, 1), key('.')).ui.dir, 'A');       // (1,1) has no down entry in the plus
@@ -147,9 +151,6 @@ test('landing on a cell with no entry in the current direction flips the directi
   const res = E.pressKey(plusGrid(), at(0, 0, { dir: 'D' }), key('ArrowRight'));
   assert.deepEqual([res.ui.r, res.ui.c, res.ui.dir], [0, 2, 'D']);
 });
-
-const filled = (m, ...cells) => E.apply(m, { calls: cells.map(([r, c]) => ({ name: 'setCell', args: [r, c, 'a'] })) });
-const where = (res) => [res.ui.r, res.ui.c, res.ui.dir];
 
 test('Tab goes to the first cell of the next entry; the last across entry leads into the first down', () => {
   const m = blank(3, 3);
@@ -212,16 +213,22 @@ test('clicking: an open cell takes the caret to the end of its content; the care
 
 test('clicking a block puts the caret on it', () => {
   const m = cw.commands.toggleBlock(blank(), 0, 0);
-  assert.deepEqual([E.clickCell(m, at(2, 2), 0, 0, true).ui.r, E.clickCell(m, at(2, 2), 0, 0, true).ui.c], [0, 0]);
+  const { ui } = E.clickCell(m, at(2, 2), 0, 0, true);
+  assert.deepEqual([ui.r, ui.c], [0, 0]);
 });
 
-test('selectSlot moves to the slot\'s first cell in its direction; repair keeps the ui on the grid', () => {
-  const m = blank();
-  const down = cw.slots(m).find(s => s.key === 'D 0,3');
-  const ui = E.selectSlot(m, 'D 0,3');
-  assert.deepEqual([ui.r, ui.c, ui.dir], [down.r, down.c, 'D']);
-  const small = cw.commands.resize(m, 3, 3);
+test('selectSlot moves to the slot\'s first cell, in its direction', () => {
+  const ui = E.selectSlot(blank(), 'D 0,3');
+  assert.deepEqual([ui.r, ui.c, ui.dir], [0, 3, 'D']);
+});
+
+test('initialUi starts on the first open cell, Across', () => {
+  const m = cw.commands.toggleBlock(blank(), 0, 0);
+  assert.deepEqual(where({ ui: E.initialUi(m) }), [0, 1, 'A']);
+});
+
+test('repair brings a ui left off the grid (by a resize, say) back onto it, inside its cell', () => {
+  const small = cw.commands.resize(blank(), 3, 3);
   const fixed = E.repair(small, at(4, 4, { pos: 5 }));
-  assert.ok(fixed.r < 3 && fixed.c < 3);
-  assert.equal(E.initialUi(m).dir, 'A');
+  assert.deepEqual([fixed.r, fixed.c, fixed.pos], [2, 2, 0]);
 });

@@ -1,36 +1,29 @@
 'use strict';
 
-// Browser-engine behavior specific to Marching Bands — what node:test can't cover: Tab
-// by row and band, arrow keys across the grid, the clue-group list, the options menu's
-// Clear, the solved-board restore, and a rebus solve that marks no
-// clue item (its clue groups hide entry boundaries). Behavior it shares with the other
-// engines lives in e2e/shared.spec.js.
+// Browser-engine behavior specific to Marching Bands: Tab by row and band, arrow keys
+// across the grid, the clue groups and their scrolling, the direction chevron, and the
+// help rows that act on a row or band. Its clues hide where entries begin and end
+// (docs/CROSS_TOOL_SPEC.md → "Active-clue banner"). What it shares with the other engines
+// is in e2e/shared.spec.js.
 
 const { test, expect } = require('@playwright/test');
 const assert = require('node:assert/strict');
 const path = require('path');
 const os   = require('os');
 const fs   = require('fs');
-const yaml = require('js-yaml');
 const { buildPuzzleFile } = require('../test/helpers');
 const { clickHelpRow } = require('./helpers');
 
 const FIX = path.join(__dirname, '..', 'marching-bands', 'test', 'fixtures');
 
-let htmlPath;       // non-hashed mb-5 → PUZZLE_DATA.letters present
-let hashedPath;     // hashed mb-5     → no letters; correctness via boardHash
-let rebusPath;        // non-hashed rebus fixture
-let tmpDir;         // unique temp directory per worker
+let htmlPath, rebusPath, tmpDir;
 
 test.beforeAll(() => {
-  tmpDir     = fs.mkdtempSync(path.join(os.tmpdir(), 'mb-e2e-'));
-  htmlPath   = path.join(tmpDir, 'puzzle.html');
-  hashedPath = path.join(tmpDir, 'puzzle-hashed.html');
-  buildPuzzleFile(path.join(FIX, 'mb-5.yaml'),         htmlPath);
-  buildPuzzleFile(path.join(FIX, 'mb-5.muddled.yaml'), hashedPath);
-
-  rebusPath       = path.join(tmpDir, 'rebus.html');
-  buildPuzzleFile(path.join(FIX, 'rebus-5.yaml'),         rebusPath);
+  tmpDir    = fs.mkdtempSync(path.join(os.tmpdir(), 'mb-e2e-'));
+  htmlPath  = path.join(tmpDir, 'puzzle.html');
+  rebusPath = path.join(tmpDir, 'rebus.html');
+  buildPuzzleFile(path.join(FIX, 'mb-5.yaml'),    htmlPath);
+  buildPuzzleFile(path.join(FIX, 'rebus-5.yaml'), rebusPath);
 });
 
 test.afterAll(() => {
@@ -55,28 +48,30 @@ async function ready(page) {
   await page.evaluate(() => document.getElementById('hidden-input').focus());
 }
 
-test('a clue with markdown formatting renders as HTML, not literal syntax', async ({ page }) => {
-  // Smoke check that the shared clue-rendering wiring (processEntries ->
-  // PUZZLE_DATA -> engine's innerHTML assignment) also reaches Marching
-  // Bands' own clue-list code, not just Crushword's — the markdown parsing
-  // itself is exhaustively unit-tested in shared/test/renderMarkdown.test.js;
-  // e2e/crushword.spec.js has the full formatting-coverage version of this.
-  // Reuses mb-5.yaml's exact cell-consistent row/band content (row/band cell
-  // agreement is a build-time validation error, not just a warning, so this
-  // is far more reliable than hand-authoring a new small grid) with only the
-  // first clue's text changed.
-  const source = yaml.load(fs.readFileSync(path.join(FIX, 'mb-5.yaml'), 'utf8'));
-  source.rows[0].entries[0].clue = '**Bold** clue';
-  const yamlPath = path.join(tmpDir, 'markdown-smoke.yaml');
-  const htmlPath = path.join(tmpDir, 'markdown-smoke.html');
-  fs.writeFileSync(yamlPath, yaml.dump(source));
-  buildPuzzleFile(yamlPath, htmlPath);
-
+// docs/CROSS_TOOL_SPEC.md → "syncUI() contract": Marching Bands scrolls the active clue
+// into view, and only when it changes, so typing within a clue never moves the page.
+test('the clue list scrolls only when the active clue changes', async ({ page }) => {
+  // Short enough that, scrolled to the bottom, the first clue is off screen.
+  await page.setViewportSize({ width: 400, height: 400 });
   await page.goto('file://' + htmlPath);
-  await expect(page.locator('#puzzle-svg .cell').first()).toBeVisible();
+  await ready(page);
+  const scrollY = () => page.evaluate(() => window.scrollY);
 
-  const clueHtml = await page.locator('#rows-clues .clue-item .clue-text').first().innerHTML();
-  assert.match(clueHtml, /<strong>Bold<\/strong> clue/);
+  const away = await page.evaluate(() => {
+    window.scrollTo(0, document.documentElement.scrollHeight);
+    return window.scrollY;
+  });
+  expect(away).toBeGreaterThan(0);
+
+  // Typing and ← stay within the active row, so the page holds still.
+  await page.locator('#hidden-input').fill('a');
+  expect(await scrollY()).toBe(away);
+  await page.keyboard.press('ArrowLeft');
+  expect(await scrollY()).toBe(away);
+
+  // Tab moves to the next row's clues, which are scrolled into view.
+  await page.keyboard.press('Tab');
+  expect(await scrollY()).toBeLessThan(away);
 });
 
 // Wide, the grid stands beside the clue columns rather than over them, so the scroll
@@ -203,24 +198,6 @@ for (const mode of ['row', 'band']) {
     expect(await activeCellNum(page)).toBe(cellId(mid, 1, N));
   });
 }
-
-test('the options menu panel does not resize when Clear arms to "Are you sure?"', async ({ page }) => {
-  await page.goto(`file://${htmlPath}`);
-  await ready(page);
-
-  await page.click('#menu-btn');
-  await expect(page.locator('#clear-btn')).toHaveText('Clear puzzle');
-  const before = await page.locator('#menu-panel').boundingBox();
-
-  // #clear-btn::after (base.css) reserves the wider of "Clear puzzle"/"Are you
-  // sure?" so #menu-panel's shrink-to-fit width doesn't change across the
-  // arm/confirm cycle — without it, the panel visibly narrows and shifts while armed.
-  await page.click('#clear-btn');
-  await expect(page.locator('#clear-btn')).toHaveText('Are you sure?');
-  const after = await page.locator('#menu-panel').boundingBox();
-
-  expect(after).toEqual(before);
-});
 
 test('a four-letter cell renders with the len-long class', async ({ page }) => {
   await page.goto('file://' + rebusPath);

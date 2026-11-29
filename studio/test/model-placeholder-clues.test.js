@@ -1,12 +1,28 @@
 'use strict';
 
+// Placeholder clues: the text itself, the Fill empty clues command, and the preview-only
+// rule (the header of src/model/placeholderClues.js), which spans doc.js and app.js.
 const { test } = require('node:test');
 const assert   = require('node:assert/strict');
 const { placeholderClue, fillEmptyClues, emptyClueCount } = require('../src/model/placeholderClues');
 const { STRUCTURED } = require('../src/model/kinds');
-const { newDoc, puzzleText, previewText } = require('../src/model/doc');
+const { puzzleText, previewText } = require('../src/model/doc');
 const { initialState, reduce, previewHtml, previewIsStale, usesPlaceholders } = require('../src/model/app');
 const { canUndo } = require('../src/model/history');
+const { blankDoc, defaultSize, openExample } = require('./helpers');
+
+const spiral = STRUCTURED.spiral;
+const opened = (doc) => reduce(initialState(), { type: 'OPEN_DOC', doc });
+const ok = (html) => ({ html, errors: [], warnings: [] });
+
+// A 40-cell Spiral with its title and every cell filled, and no clue yet.
+function unclued() {
+  const doc = blankDoc();
+  let m = spiral.commands.setHeader(doc.model, 'title', 'T');
+  [...'abcdefghijklmnopqrstuvwxyzabcdefghijklmn'].forEach((ch, i) => { m = spiral.commands.setCell(m, i, ch); });
+  return { ...doc, model: m };
+}
+const withCluesFilled = (doc) => ({ ...doc, model: fillEmptyClues(doc.model, spiral.mapEntries) });
 
 test('placeholderClue is deterministic, varies by index, and is clue-length', () => {
   assert.equal(placeholderClue(3), placeholderClue(3));
@@ -15,22 +31,12 @@ test('placeholderClue is deterministic, varies by index, and is clue-length', ()
   for (let i = 0; i < 20; i++) assert.ok(placeholderClue(i).length >= 40, 'long enough to wrap');
 });
 
-const SIZES = { spiral: { cells: 40 }, 'snake-charmer': { cells: 12 }, 'marching-bands': { size: 6 }, crushword: { rows: 5, cols: 5 } };
-
-for (const kind of Object.keys(STRUCTURED)) {
-  const K = STRUCTURED[kind];
-  const fresh = () => {
-    const size = {};
-    for (const f of K.sizeFields) size[f.name] = (SIZES[kind] || {})[f.name] ?? f.default;
-    return newDoc({ id: 'a', now: 1, kind, size }).model;
-  };
-
-  test(`${kind}: fillEmptyClues fills every empty clue, keeps the rest, and leaves the original alone`, () => {
-    const model = fresh();
+for (const [kind, K] of Object.entries(STRUCTURED)) {
+  test(`[${kind}] fillEmptyClues fills every empty clue, keeps the rest, and leaves the original alone`, () => {
+    const model = K.newModel(defaultSize(K));
     const n = emptyClueCount(model, K.mapEntries);
     assert.ok(n > 0);
-    // Give the first entry a real clue.
-    let first = true;
+    let first = true;   // give the first entry a real clue
     const withOne = K.mapEntries(model, e => { if (first) { first = false; return { ...e, clue: 'Mine' }; } return e; });
     const filled = fillEmptyClues(withOne, K.mapEntries);
     assert.equal(emptyClueCount(filled, K.mapEntries), 0);
@@ -42,72 +48,49 @@ for (const kind of Object.keys(STRUCTURED)) {
     assert.equal(fillEmptyClues(filled, K.mapEntries), filled, 'nothing to fill returns the same model');
   });
 
-  test(`${kind}: an example with one clue cleared has no puzzleText but has a previewText`, () => {
-    const { openText } = require('../src/model/doc');
-    const fs = require('fs');
-    const path = require('path');
-    const file = path.join(__dirname, '..', '..', 'examples', `${kind}.yaml`);
-    const { doc } = openText(fs.readFileSync(file, 'utf8'), { id: 'a', now: 1 });
+  test(`[${kind}] an example with one clue cleared has no puzzleText but has a previewText`, () => {
+    const doc = openExample(kind);
     assert.equal(doc.mode, 'structured');
     let first = true;
-    const model = K.mapEntries(doc.model, e => { if (first) { first = false; return { ...e, clue: '' }; } return e; });
-    const cleared = { ...doc, model };
+    const cleared = { ...doc, model: K.mapEntries(doc.model, e => { if (first) { first = false; return { ...e, clue: '' }; } return e; }) };
     assert.equal(puzzleText(cleared), null);
     assert.notEqual(previewText(cleared), null);
   });
 }
 
-// The reducer and history are shared; only the command is per kind (tested above).
+// The reducer and history are shared; only the command is per kind (model-kinds.test.js).
 test('the fill command is one undo step', () => {
-  let s = reduce(initialState(), { type: 'OPEN_DOC', doc: newDoc({ id: 'a', now: 1, kind: 'spiral', size: { cells: 40 } }) });
+  let s = opened(blankDoc());
   const before = s.doc.model;
   s = reduce(s, { type: 'MODEL_COMMAND', name: 'fillEmptyClues', args: [], now: 5 });
-  assert.equal(emptyClueCount(s.doc.model, STRUCTURED.spiral.mapEntries), 0);
+  assert.equal(emptyClueCount(s.doc.model, spiral.mapEntries), 0);
   assert.equal(canUndo(s.history), true);
   s = reduce(s, { type: 'UNDO' });
   assert.equal(s.doc.model, before);
 });
 
-// A spiral with every cell and title filled but no clues.
-function unclued() {
-  let doc = newDoc({ id: 'a', now: 1, kind: 'spiral', size: { cells: 40 } });
-  const K = STRUCTURED.spiral;
-  let m = K.commands.setHeader(doc.model, 'title', 'T');
-  const letters = 'abcdefghijklmnopqrstuvwxyzabcdefghijklmn'.split('');
-  letters.forEach((ch, i) => { m = K.commands.setCell(m, i, ch); });
-  return { ...doc, model: m };
-}
-
 test('previewText fills clues for an otherwise complete puzzle; the real text stays null', () => {
   const doc = unclued();
   assert.equal(puzzleText(doc), null);
-  const text = previewText(doc);
-  assert.match(text, /Lorem ipsum/);
+  assert.match(previewText(doc), /Lorem ipsum/);
   assert.equal(doc.model.cuts.inward.entries[0].clue, '', 'document untouched');
 });
 
 test('previewText is null while a cell is still empty, and equals puzzleText when complete', () => {
-  const blank = newDoc({ id: 'a', now: 1, kind: 'spiral', size: { cells: 40 } });
-  assert.equal(previewText(blank), null);
-  const done = fillDoc(unclued());
+  assert.equal(previewText(blankDoc()), null);
+  const done = withCluesFilled(unclued());
   assert.equal(previewText(done), puzzleText(done));
 });
 
-function fillDoc(doc) {
-  return { ...doc, model: fillEmptyClues(doc.model, STRUCTURED.spiral.mapEntries) };
-}
-
 test('usesPlaceholders is true only while a clue is empty and the rest is complete', () => {
-  const open = (doc) => reduce(initialState(), { type: 'OPEN_DOC', doc });
-  assert.equal(usesPlaceholders(open(unclued())), true);
-  assert.equal(usesPlaceholders(open(fillDoc(unclued()))), false);
-  assert.equal(usesPlaceholders(open(newDoc({ id: 'a', now: 1, kind: 'spiral', size: { cells: 40 } }))), false);
+  assert.equal(usesPlaceholders(opened(unclued())), true);
+  assert.equal(usesPlaceholders(opened(withCluesFilled(unclued()))), false);
+  assert.equal(usesPlaceholders(opened(blankDoc())), false);
 });
 
 test('a preview result for the placeholder text is shown, and is not stale', () => {
-  let s = reduce(initialState(), { type: 'OPEN_DOC', doc: unclued() });
-  const text = previewText(s.doc);
-  s = reduce(s, { type: 'PREVIEW_RESULT', text, result: { html: '<p>x</p>', errors: [], warnings: [] } });
+  let s = opened(unclued());
+  s = reduce(s, { type: 'PREVIEW_RESULT', text: previewText(s.doc), result: ok('<p>x</p>') });
   assert.equal(previewHtml(s), '<p>x</p>');
   assert.equal(previewIsStale(s), false);
   // The real document still has no export-ready check.
@@ -115,14 +98,12 @@ test('a preview result for the placeholder text is shown, and is not stale', () 
 });
 
 test('a preview result for text that has since changed is dropped', () => {
-  let s = reduce(initialState(), { type: 'OPEN_DOC', doc: unclued() });
-  s = reduce(s, { type: 'PREVIEW_RESULT', text: 'old', result: { html: '<p>x</p>', errors: [], warnings: [] } });
+  const s = reduce(opened(unclued()), { type: 'PREVIEW_RESULT', text: 'old', result: ok('<p>x</p>') });
   assert.equal(previewHtml(s), null);
 });
 
 test('the preview never goes back to an older build while a newer good one exists', () => {
-  const ok = (html) => ({ html, errors: [], warnings: [] });
-  let s = reduce(initialState(), { type: 'OPEN_DOC', doc: fillDoc(unclued()) });
+  let s = opened(withCluesFilled(unclued()));
   s = reduce(s, { type: 'CHECK_RESULT', text: puzzleText(s.doc), result: ok('A') });
   assert.equal(previewHtml(s), 'A');
   // Clearing a clue: the placeholder build B replaces A.
@@ -145,13 +126,13 @@ test('puzzleText and previewText are stable per model and recompute when the mod
   const first = previewText(doc);
   assert.equal(previewText(doc), first);
   assert.equal(previewText({ ...doc }), first, 'same model, same text');
-  const done = fillDoc(doc);
+  const done = withCluesFilled(doc);
   const text = puzzleText(done);
   assert.equal(puzzleText(done), text);
-  const edited = { ...done, model: STRUCTURED.spiral.commands.setClue(done.model, 'inward', 0, 'Changed clue') };
+  const edited = { ...done, model: spiral.commands.setClue(done.model, 'inward', 0, 'Changed clue') };
   assert.match(puzzleText(edited), /Changed clue/);
   assert.equal(puzzleText(done), text, 'the old model keeps its text');
-  const cleared = { ...doc, model: STRUCTURED.spiral.commands.setCell(doc.model, 0, '') };
+  const cleared = { ...doc, model: spiral.commands.setCell(doc.model, 0, '') };
   assert.equal(previewText(cleared), null);
   assert.equal(previewText(doc), first);
 });

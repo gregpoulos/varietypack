@@ -62,12 +62,6 @@ test('isConfirmedRight is true for checked and revealed, false when unmarked', (
   assert.deepEqual([1, 2, 4].map(store.isConfirmedRight), [true, true, false]);
 });
 
-// The solve paints the board, not its cells (markSolved, in each engine).
-test('the store has no solve painting', () => {
-  const { store } = harness();
-  assert.equal(store.markRestChecked, undefined);
-});
-
 test('clearCells empties every cell and leaves no cell or letter marked', () => {
   const { store, cellEls, letterEls } = harness();
   store.setCellLetter(1, 'a');
