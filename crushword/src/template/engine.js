@@ -83,27 +83,24 @@ function init() {
   }
 
   // ── Logic functions ───────────────────────────────────────────────────────
-  // Overrides the shared .cell-letter.len-* scale (tuned for fixed-square cells, so it
-  // over-shrinks once cell width scales with maxCellLetters) with one sized to this
-  // puzzle's cell width, measured from the rendered glyph width via getBBox().
+  // Overrides the shared .cell-letter.len-* sizes (tuned for fixed-square cells, so they
+  // over-shrink once cell width scales with maxCellLetters) with one fitted to this
+  // puzzle's cell width: full size, unless the text is wider than the cell at full size
+  // (measured with getBBox()), when it shrinks just enough to fit.
   //
-  // Always set a concrete inline value — 'none' when no shrink is needed, never ''.
-  // An empty inline transform means "no inline declaration", which falls through to
-  // the shared class's own transform and shrinks the cell anyway.
+  // The inline size is never left empty: an empty one means "no inline declaration",
+  // which falls through to the len-* class's size and shrinks the cell anyway.
   //
   // Only measured for more than one character: a single letter fits at full size, and
   // getBBox() forces a layout pass.
   const LETTER_H_PADDING = 6; // total horizontal margin (px) reserved inside the cell
-  const letterScale = new WeakMap(); // el -> the scale applied here, read by updateCaret
+  const FULL_SIZE = 'var(--letter-size)';
   function fitLetterToCell(el) {
-    let scale = 1;
-    if (el.textContent.length > 1) {
-      const natural = el.getBBox().width;
-      const available = CELL_WIDTH - LETTER_H_PADDING;
-      if (natural > available) scale = available / natural;
-    }
-    letterScale.set(el, scale);
-    el.style.transform = scale === 1 ? 'none' : `scale(${scale})`;
+    el.style.fontSize = FULL_SIZE;
+    if (el.textContent.length < 2) return;
+    const natural = el.getBBox().width;
+    const available = CELL_WIDTH - LETTER_H_PADDING;
+    if (natural > available) el.style.fontSize = `calc(${FULL_SIZE} * ${available / natural})`;
   }
 
   // setCellLetter, the only writer of a cell's letter, displays it through this, so a
@@ -366,16 +363,16 @@ function init() {
 
   // Layer groups, painted bottom to top in the order svg.append lists them.
   // flashLayer holds wrong-guess flash overlays (see flashWrong) above the cells.
-  const cellsLayer   = svgEl('g', { id: 'cells-layer' });
-  const circlesLayer = svgEl('g', { id: 'circles-layer' });
-  const flashLayer   = svgEl('g', { id: 'flash-layer' });
+  const cellsLayer   = svgEl('g');
+  const circlesLayer = svgEl('g');
+  const flashLayer   = svgEl('g');
   // Drawn by the cell store whenever a mark changes (setupMarkLayer).
   const markLayer    = svgEl('g', { class: 'mark-layer' });
   const markShapes   = setupMarkLayer(markLayer, n => cellRects[n]);
   // Its own layer: resetBoard empties flashLayer, and letters paint over it.
-  const caretLayer   = svgEl('g', { id: 'caret-layer' });
-  const lettersLayer = svgEl('g', { id: 'letters-layer' });
-  const labelsLayer  = svgEl('g', { id: 'labels-layer' });
+  const caretLayer   = svgEl('g');
+  const lettersLayer = svgEl('g');
+  const labelsLayer  = svgEl('g');
   svg.append(cellsLayer, circlesLayer, flashLayer, markLayer, caretLayer, lettersLayer, labelsLayer);
 
   for (let r = 0; r < ROWS; r++) {
@@ -415,17 +412,17 @@ function init() {
   const caret = svgEl('rect', { class: 'cell-caret', width: CARET_WIDTH });
   caretLayer.appendChild(caret);
 
-  // Letters are centered in the cell under one scale transform; both lengths
-  // below are in the text's own pre-transform units. A grid that isn't rendered (the
-  // phone's list view hides it) has no glyphs to measure, and getSubStringLength would
-  // throw, so the caret waits until the grid shows again.
+  // Letters are centered in the cell (text-anchor middle), so the cursor's boundary is
+  // half the text's length left of center, plus the length before it. A grid that isn't
+  // rendered (the phone's list view hides it) has no glyphs to measure, and
+  // getSubStringLength would throw, so the caret waits until the grid shows again.
   function updateCaret() {
     const el = letterTexts[activeCell];
     if (el.getNumberOfChars() < cursorPos) return;
     const { x, y } = cellCoords(rowOf(activeCell), colOf(activeCell), CELL_WIDTH, CELL_HEIGHT);
     const natural = el.getComputedTextLength();
     const left = cursorPos > 0 ? el.getSubStringLength(0, cursorPos) : 0;
-    const boundaryX = x + CELL_WIDTH / 2 + (left - natural / 2) * (letterScale.get(el) ?? 1);
+    const boundaryX = x + CELL_WIDTH / 2 + left - natural / 2;
     caret.setAttribute('x', boundaryX - CARET_WIDTH / 2);
     caret.setAttribute('y', y + CELL_HEIGHT * 0.22);
     caret.setAttribute('height', CELL_HEIGHT * 0.56);
@@ -464,7 +461,7 @@ function init() {
 
   function buildClueList(entriesObj, order, listEl, itemStore, dir) {
     for (const num of order) {
-      const li = htmlEl('li', { class: 'clue-item' },
+      const li = htmlEl('li', { class: 'clue-item clue-target' },
         htmlEl('span', { class: 'clue-num' }, num + '.'),
         clueTextEl(entriesObj[num].clue));
       onClueClick(li, () => goToEntry(dir, num));
@@ -520,7 +517,7 @@ function init() {
         return { cell, crossing, li, boxes: [] };
       }
       const pattern = cxPattern(crossing.cells);
-      const li = htmlEl('li', { class: 'cx-row', 'data-num': crossing.num },
+      const li = htmlEl('li', { class: 'cx-row clue-target', 'data-num': crossing.num },
         htmlEl('strong', { class: 'cx-num' }, crossing.num + '.'), ' ',
         clueTextEl(data[otherDir][crossing.num].clue), pattern.el);
       onClueClick(li, () => goToEntry(otherDir, crossing.num));
@@ -762,7 +759,7 @@ function init() {
     helpMenu: controls.helpMenu,
     refocus,
     firstVisit: !hasSave(),
-    grid: svg,
+    grid: document.querySelector('.board-wrap'),
     lists: [document.querySelector('.clue-columns')],
     clueBar,
     fillList: {

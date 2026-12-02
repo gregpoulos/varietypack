@@ -8,10 +8,9 @@
 //   npm run test:e2e:tool -- spiral                     # Chromium
 //   npm run test:e2e:tool -- spiral --project=webkit    # any other playwright flags pass through
 //
-// shared.spec.js runs each shared contract once per tool, and studio.spec.js each
-// editor's, with the title prefixed `[<tool>]`, so `-g` selects one tool's share by
-// title. It is a separate run because `-g` would also filter the tool's own specs, whose
-// titles carry no prefix.
+// The specs that loop over the tools start each test's title with `[<tool>]`, so `-g`
+// selects one tool's share of them. It is a separate run because `-g` would also filter
+// the tool's own specs, whose titles carry no prefix.
 
 const fs   = require('fs');
 const path = require('path');

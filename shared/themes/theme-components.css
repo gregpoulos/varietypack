@@ -1,9 +1,5 @@
 /* theme-components: every tool-agnostic selector, driven entirely by --theme-*.
-   Per-tool namespaced sections live at the bottom (body class hook: .tool-<name>).
-
-   SVG cell states (.cell.active-entry / .cell.active-cell) live here safely:
-   marching-bands' band rules use :where() (specificity 0,1,0) so these 0,2,0
-   rules always win regardless of source order. */
+   Per-tool namespaced sections live at the bottom (body class hook: .tool-<name>). */
 
 body {
   background:   var(--theme-color-bg);
@@ -60,7 +56,7 @@ html.phone #clue-full {
 .has-clue-bar #menu-panel,
 .has-clue-bar #help-panel { top: calc(var(--active-clue-bar-space) + var(--corner-gap)); }
 
-/* Right gutter for the bar's own text now that #menu-btn shares its row: its width and
+/* Right gutter for the bar's own text, which shares its row with #menu-btn: its width and
    inset, plus a gap to the text. Lives here rather than in base.css's shared
    #active-clue-bar rule since only Snake Charmer and Spiral place the button there.
    A page with a help button (setupHelpMenu puts `has-help-btn` on <body>; a hashed
@@ -91,16 +87,14 @@ html.phone #clue-full {
    browser's own visited purple is unreadable on a dark theme. */
 a { color: var(--theme-color-link); }
 
-.clue-item { border-radius: var(--theme-clue-radius); }
-/* Clue-row highlights for the tools whose rows are <li class="clue-item"> (Marching
-   Bands highlights its .clue-group instead, below). :where() keeps :hover at the same
-   specificity as the state rules, so the state rules that follow win by source order. */
-:where(.tool-snake-charmer, .tool-spiral, .tool-crushword) .clue-item:hover { background: var(--theme-color-clue-hover); }
-.clue-item.active-clue     { background: var(--theme-color-active-clue); }
-.clue-item.secondary-entry { background: var(--theme-color-secondary-entry); }
-.clue-item.filled .clue-text { text-decoration: var(--theme-clue-filled-decoration); opacity: var(--theme-clue-filled-opacity); }
+/* A clue-target (base.css) and its states. :hover has the same specificity as the state
+   rules, so they follow it and win by source order. */
+.clue-target { border-radius: var(--theme-clue-radius); }
+.clue-target:hover { background: var(--theme-color-clue-hover); }
+.clue-target.active-clue     { background: var(--theme-color-active-clue); }
+.clue-target.secondary-entry { background: var(--theme-color-secondary-entry); }
+.clue-target.filled .clue-text { text-decoration: var(--theme-clue-filled-decoration); opacity: var(--theme-clue-filled-opacity); }
 
-#crossings h3 { color: var(--theme-color-muted); }
 
 .clue-section h2 {
   color:          var(--theme-color-text);
@@ -119,9 +113,7 @@ button,
 .menu-toggle,
 kbd { border-radius: var(--theme-control-radius); }
 .puzzle-toggle .toggle-opt { border-radius: 0; }
-#menu-btn,
-#help-btn,
-#keys-btn { border-radius: var(--theme-icon-button-radius); }
+.corner-btn { border-radius: var(--theme-icon-button-radius); }
 
 /* Primary button: the phone's first-visit Start */
 html.phone .intro-card > button {
@@ -132,35 +124,27 @@ html.phone .intro-card > button {
   border:         none;
   letter-spacing: var(--theme-button-tracking);
 }
-/* Clear button — flat, borderless, left-aligned, matching .menu-toggle
-   (base.css): all are plain menu-panel rows now, not a bordered pill next to a
-   bare checkbox. Color cues (armed, hover) carry entirely through text color
-   and the shared row-hover background instead of a border. */
-#clear-btn {
-  font-size:      0.8rem;
-  padding:        6px 8px;
+/* A menu row (base.css): flat and borderless, its hover cue the shared row-hover
+   background and its armed cue the text color. */
+button.menu-row {
   background:     transparent;
-  border:         none;
-  text-align:     left;
-  color:          var(--theme-color-clear-fg);
+  color:          var(--theme-color-text);
   letter-spacing: var(--theme-button-tracking);
 }
+.menu-row:hover:not(:disabled) { background: var(--theme-color-clue-hover); }
+.menu-row.armed { color: var(--theme-color-danger); }
+/* Clear puzzle rests in a paler color, which brightens on hover. */
+#clear-btn                    { color: var(--theme-color-clear-fg); }
 #clear-btn:hover              { color: var(--theme-color-clear-hover-fg); }
 #clear-btn.armed              { color: var(--theme-color-danger); }
 /* With no hover on a phone, the pale resting color reads as disabled next to the menu's
    other rows, so it takes the text color there; the armed state stays danger. */
 html.phone #clear-btn         { color: var(--theme-color-text); }
 html.phone #clear-btn.armed   { color: var(--theme-color-danger); }
-#clear-btn:hover,
-.menu-toggle:hover { background: var(--theme-color-clue-hover); }
 
-/* Rebus button — the pointer route into multi-letter entry, mirroring the Enter key.
-   It is disabled only where composition is refused whatever the cell's capacity (see
-   setupRebusButton in shared/engine-chrome.mjs); otherwise it looks identical on every
-   square, in every build, which keeps it from signalling which cells are rebus.
-   Composition-in-progress is shown on the cell itself (.cell.active-cell.composing
-   below), so the button carries only its label — whose width is reserved in
-   shared/base.css so the Rebus→Done swap does not reflow #controls. */
+/* Rebus button. When it is disabled, and why it never varies by cell: setupRebusButton
+   (shared/engine-chrome.mjs). Composing shows on the cell (.cell.active-cell.composing
+   below), and its label's width is reserved in shared/base.css. */
 #rebus-btn {
   font-size:      0.8rem;
   padding:        5px 12px;
@@ -204,12 +188,11 @@ html.phone #clear-btn.armed   { color: var(--theme-color-danger); }
 .cell              { fill: var(--theme-color-cell-bg); stroke: var(--theme-color-cell-stroke); stroke-width: 0.5; }
 .cell.active-entry { fill: var(--theme-color-highlight); }
 .cell.active-cell  { fill: var(--theme-color-active); stroke: var(--theme-color-active-stroke); stroke-width: 1.5; }
+/* A square that isn't a cell: Crushword's blocks, Marching Bands' center. */
+.cell-block        { fill: var(--theme-color-block); }
 
 .style-circle { fill: none; stroke: var(--theme-color-circle); stroke-width: 1; }
 
-/* No font-size on .cell-letter or .cell-num: Spiral sizes these dynamically as SVG
-   presentation attributes; a CSS font-size overrides them silently. The other tools
-   size them in their own template base.css. */
 .cell-letter         { font-family: var(--theme-font-cell); fill: var(--theme-color-cell-text); }
 /* A mark never changes the cell's fill, which belongs to the cursor and the highlights:
    a checked cell colors its letter, and the flag and slash are shapes in .mark-layer
@@ -225,20 +208,6 @@ html.phone #clear-btn.armed   { color: var(--theme-color-danger); }
    scales with its own viewBox. */
 #direction-chevron { stroke: var(--theme-color-active-stroke); opacity: 0.5; }
 
-/* Multi-letter (rebus) cell content. Sized with transform, not font-size: Spiral writes
-   its per-puzzle letter size as an SVG presentation attribute, which any CSS font-size
-   rule would outrank (e2e/spiral.spec.js asserts exactly that). transform composes with
-   whatever base size each tool established, so one shared block covers all three tools
-   with no per-tool font math. The scale pivots on the letter's own x,y, which every
-   tool centers its text on (text-anchor middle): setLetterText sets transform-origin
-   from those attributes, in the view-box coordinates that transform-box: view-box
-   resolves them in. fill-box (the origin as "center") would be simpler, but WebKit
-   mis-resolves it for SVG <text>, so the letter slid toward the drawing's top-left. */
-.cell-letter          { transform-box: view-box; }
-.cell-letter.len-2    { transform: scale(0.62); }
-.cell-letter.len-3    { transform: scale(0.45); }
-.cell-letter.len-long { transform: scale(0.34); }
-
 /* Rebus entry in progress. Specificity 0,3,0 beats .cell.active-cell (0,2,0) without
    depending on source order; the composing cell is always the active cell, so the
    selector states that invariant rather than working around it. Fill and stroke color
@@ -249,56 +218,26 @@ html.phone #clear-btn.armed   { color: var(--theme-color-danger); }
 /* Congrats modal — backdrop handles the overlay dim; #congrats is the visible card */
 #congrats-dialog::backdrop { background: var(--theme-color-overlay); }
 
-/* Keys button (fixed bottom-right corner, created by setupKeysOverlay) */
-#keys-btn {
+/* The corner buttons: the keys button (bottom right, setupKeysOverlay) and the menu and
+   help buttons (top right, setupOptionsMenu and setupHelpMenu). */
+.corner-btn {
   background: var(--theme-color-btn2-bg);
   border:     1px solid var(--theme-color-btn2-border);
   color:      var(--theme-color-muted);
 }
-#keys-btn:hover { background: var(--theme-color-btn2-hover); color: var(--theme-color-text); }
+.corner-btn:hover { background: var(--theme-color-btn2-hover); color: var(--theme-color-text); }
 
-/* Menu and help buttons (fixed top-right corner, created by setupOptionsMenu and
-   setupHelpMenu) — same var usage as #keys-btn. */
-#menu-btn,
-#help-btn {
-  background: var(--theme-color-btn2-bg);
-  border:     1px solid var(--theme-color-btn2-border);
-  color:      var(--theme-color-muted);
-}
-#menu-btn:hover,
-#help-btn:hover { background: var(--theme-color-btn2-hover); color: var(--theme-color-text); }
-
-/* Menu dropdown card — same var usage as #keys-modal. */
-#menu-panel,
-#help-panel {
+/* A card: the menu dropdowns and the keys modal. */
+.card {
   background:    var(--theme-color-bg);
   color:         var(--theme-color-text);
   border:        2px solid var(--theme-color-soft-border);
   border-radius: var(--theme-card-radius);
 }
-/* #clear-btn is full width inside the dropdown. */
-#menu-panel #clear-btn { width: 100%; }
-/* Each button of the help panel is a plain row, as #clear-btn is of ☰'s. */
-#help-panel button {
-  width:          100%;
-  font-size:      0.8rem;
-  padding:        6px 8px;
-  background:     transparent;
-  border:         none;
-  color:          var(--theme-color-text);
-  text-align:     left;
-  letter-spacing: var(--theme-button-tracking);
-}
-#help-panel button:hover:not(:disabled) { background: var(--theme-color-clue-hover); }
-#reveal-puzzle-btn.armed { color: var(--theme-color-danger); }
 
 /* Keys modal — the <dialog> dim is its ::backdrop (skeleton sets this transparent) */
 #keys-overlay::backdrop { background: var(--theme-color-overlay); }
 #keys-modal {
-  background:    var(--theme-color-bg);
-  color:         var(--theme-color-text);
-  border:        2px solid var(--theme-color-soft-border);
-  border-radius: var(--theme-card-radius);
   padding:       20px 24px;
   min-width:     220px;
 }
@@ -514,24 +453,31 @@ html.phone .clue-item .list-cell.list-cursor.composing {
 .cell.band-even.active-entry { fill: var(--theme-color-highlight-band-even); }
 .tool-marching-bands .band-label  { font-family: var(--theme-font-cell); fill: var(--theme-color-muted); }
 .tool-marching-bands .row-label   { font-family: var(--theme-font-cell); fill: var(--theme-color-text); }
-.tool-marching-bands .cell-center { fill: var(--theme-color-cell-center); }
-.tool-marching-bands .clue-group:hover          { background: var(--theme-color-clue-hover); }
-.tool-marching-bands .clue-group.active-clue    { background: var(--theme-color-active-clue); }
-.tool-marching-bands .clue-group.secondary-entry { background: var(--theme-color-secondary-entry); }
 .tool-marching-bands #direction-chevron { stroke-width: 1.6; }
+/* Opaque: stacked, the sticky .puzzle-center (its base.css) pins over the clues as they
+   scroll beneath it, and would otherwise let their text show through. */
+.tool-marching-bands .puzzle-center { background: var(--theme-color-bg); }
 
 /* Spiral */
 .tool-spiral #center-curl       { fill: none; stroke: var(--theme-color-curl); stroke-width: 1.4; stroke-linecap: round; }
 .tool-spiral #direction-chevron { stroke-width: 0.9; }
-/* Marching Bands when stacked */
-/* Opaque background is load-bearing, not cosmetic: .puzzle-center is
-   position:sticky over the clues (its base.css), which scroll directly
-   underneath it in the same horizontal space — without this, clue text
-   would show through the sticky grid as it scrolls. */
-.tool-marching-bands .puzzle-center { background: var(--theme-color-bg); }
 
 /* Crushword */
-.tool-crushword .cell-block  { fill: var(--theme-color-cell-center); }
+.tool-crushword #crossings {
+  border-radius: var(--theme-clue-radius);
+  background: color-mix(in srgb, var(--theme-color-active-clue) 28%, var(--theme-color-bg));
+}
+.tool-crushword #crossings h3 { color: var(--theme-color-muted); }
+.tool-crushword .cx-box {
+  border-color: var(--theme-color-cell-stroke);
+  background: var(--theme-color-cell-bg);
+  color: var(--theme-color-cell-text);
+}
+.tool-crushword .cx-box.cx-here {
+  border-color: var(--theme-color-active-stroke);
+  outline: 1px solid var(--theme-color-active-stroke);
+}
+.tool-crushword .cx-row.cx-cursor.cx-none { outline: 1px solid var(--theme-color-soft-border); }
 /* Every Crushword cell composes from its first keystroke, so the shared
    dashed outline would flag nothing; reset to plain .active-cell. */
 .tool-crushword .cell.active-cell.composing { stroke-width: 1.5; stroke-dasharray: none; }

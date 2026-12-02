@@ -1,6 +1,6 @@
 import { useReducer, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import core from '../core/index.js';
-import { initialState, reduce, phaseForJump } from '../model/app.js';
+import { CHECK_DELAY_MS, initialState, reduce, phaseForJump } from '../model/app.js';
 import { newDoc, openText, puzzleText, previewText, toYamlMode, toStructuredMode } from '../model/doc.js';
 import { STRUCTURED } from '../model/kinds/index.js';
 import { parseDraft } from '../model/drafts.js';
@@ -15,7 +15,6 @@ import { ExportPanel } from './ExportPanel.jsx';
 import { TEMPLATES } from './templates.js';
 import { loadIndex, saveDraft, loadDraft, deleteDraft } from './storage.js';
 
-const CHECK_DELAY_MS = 300;
 const SAVE_DELAY_MS = 1000;
 
 const newId = () => 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
@@ -260,7 +259,7 @@ export function App() {
       ) : (
         <header id="toolbar">
           <span class="slot l" aria-hidden="true"></span>
-          <span class="brand">Varietypack Studio</span>
+          <span class="brand legend">Varietypack Studio</span>
           <div class="top-end">
             <button type="button" id="btn-open" class="btn" onClick={pickFile}>Open a file…</button>
           </div>

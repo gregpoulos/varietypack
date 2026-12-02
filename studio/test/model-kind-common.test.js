@@ -59,6 +59,13 @@ test('takeOrphan: the orphan is consumed; a non-empty target clue becomes a new 
   assert.equal(common.takeOrphan({ orphans, nextId: 12 }, 'nope', { clue: '' }, 'x'), null);
 });
 
+test('discardOrphan drops a loose clue, and returns the model itself for one that is gone', () => {
+  const { discardOrphan } = common.commonCommands(m => m);
+  const model = { orphans: [{ id: 'e1', clue: 'c', from: 'entry 1' }] };
+  assert.deepEqual(discardOrphan(model, 'e1').orphans, []);
+  assert.equal(discardOrphan(model, 'e2'), model);
+});
+
 test('isModelBase: header, circles, orphans and nextId', () => {
   const base = { kind: 'k', header: { title: 'T' }, circles: [], orphans: [], nextId: 1 };
   assert.equal(common.isModelBase(base, 'k'), true);

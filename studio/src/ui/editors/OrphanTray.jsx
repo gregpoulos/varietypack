@@ -7,8 +7,8 @@ export function OrphanTray({ orphans, targets, onAttach, onDiscard, note = 'a sp
   const [picked, setPicked] = useState({});
   if (!orphans.length) return null;
   return (
-    <div id="orphan-tray" class="orphans">
-      <h3>Unattached clues <small>· {note}</small></h3>
+    <div id="orphan-tray" class="orphans paper">
+      <h3 class="legend">Unattached clues <small>· {note}</small></h3>
       {orphans.map(o => {
         // A pick can outlive its entry (a merge removed it); fall back to the first
         // target.

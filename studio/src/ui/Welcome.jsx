@@ -10,19 +10,19 @@ function KindIcon({ kind }) {
       const r = 2 + t * 1.15;
       d += (d ? 'L' : 'M') + (22 + r * Math.cos(t)).toFixed(1) + ' ' + (22 + r * Math.sin(t)).toFixed(1);
     }
-    return <svg viewBox="0 0 44 44" aria-hidden="true"><path class="k1" d={d} /></svg>;
+    return <svg viewBox="0 0 44 44" aria-hidden="true"><path class="kind-ch1" d={d} /></svg>;
   }
   if (kind === 'snake-charmer') {
-    return <svg viewBox="0 0 44 44" aria-hidden="true"><rect class="k1" x="4" y="11" width="36" height="22" rx="11" /><rect class="k2" x="9" y="16" width="26" height="12" rx="6" /></svg>;
+    return <svg viewBox="0 0 44 44" aria-hidden="true"><rect class="kind-ch1" x="4" y="11" width="36" height="22" rx="11" /><rect class="kind-ch2" x="9" y="16" width="26" height="12" rx="6" /></svg>;
   }
   if (kind === 'marching-bands') {
-    return <svg viewBox="0 0 44 44" aria-hidden="true"><rect class="k2" x="4" y="4" width="36" height="36" fill="none" /><rect class="k2" x="11" y="11" width="22" height="22" fill="none" /><path class="k1" d="M4 22h36" /></svg>;
+    return <svg viewBox="0 0 44 44" aria-hidden="true"><rect class="kind-ch2" x="4" y="4" width="36" height="36" fill="none" /><rect class="kind-ch2" x="11" y="11" width="22" height="22" fill="none" /><path class="kind-ch1" d="M4 22h36" /></svg>;
   }
   const blocks = new Set([3, 9, 15, 21]);
   const cells = [];
   for (let r = 0; r < 5; r++) {
     for (let c = 0; c < 5; c++) {
-      cells.push(<rect class={blocks.has(r * 5 + c) ? 'kb' : 'kc'} x={4 + c * 7.2} y={4 + r * 7.2} width="7.2" height="7.2" />);
+      cells.push(<rect class={blocks.has(r * 5 + c) ? 'kind-block' : 'kind-cell'} x={4 + c * 7.2} y={4 + r * 7.2} width="7.2" height="7.2" />);
     }
   }
   return <svg viewBox="0 0 44 44" aria-hidden="true">{cells}</svg>;
@@ -71,14 +71,14 @@ export function Welcome({ drafts, onNew, onCreate, onExample, onOpenDraft, onDel
         </div>
         <div>
           <div class="paper track-sheet">
-            <div class="ts-head">
-              <h3 class="ts-title" tabindex="0" aria-describedby="drafts-note">Drafts</h3>
-              <span class="ts-where">In this browser</span>
-              <span id="drafts-note" class="ts-tip" role="tooltip">Drafts save as you work, in this browser only, with the answers in plain text. To keep a copy or move to another computer, use Export.</span>
+            <div class="track-sheet-head">
+              <h3 class="track-sheet-title legend" tabindex="0" aria-describedby="drafts-note">Drafts</h3>
+              <span class="track-sheet-where legend">In this browser</span>
+              <span id="drafts-note" class="track-sheet-tip" role="tooltip">Drafts save as you work, in this browser only, with the answers in plain text. To keep a copy or move to another computer, use Export.</span>
             </div>
-            <div class="ts-scroll">
+            <div class="track-sheet-scroll">
             <table>
-              <thead><tr><th>No.</th><th>Title</th><th>Kind</th><th><span class="sr-only">Actions</span></th></tr></thead>
+              <thead><tr><th class="legend">No.</th><th class="legend">Title</th><th class="legend">Kind</th><th class="legend"><span class="sr-only">Actions</span></th></tr></thead>
               <tbody>
                 {drafts.map((d, i) => (
                   <tr class={'draft-item' + (confirming === d.id ? ' confirming' : '')} key={d.id} data-id={d.id}>

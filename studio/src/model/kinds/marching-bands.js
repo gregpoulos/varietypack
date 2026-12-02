@@ -12,6 +12,7 @@
 // In commands and helpers `group` is 'rows' or 'bands' and `g` the row or band index.
 const { bandCells, rowCells, bandIndexOf, centerN, arrowTarget, onBandBottomEdge } = require('../../../../marching-bands/src/layout.mjs');
 const { sameCell } = require('../../../../shared/build/validateEntry');
+const { MIN_GRID_SIZE } = require('../../../../marching-bands/src/validator');
 const { StructureError } = require('../errors');
 const { formatCell } = require('../cells');
 const { ranges, entryAt, addBreak, removeBreak, orphanOf } = require('../starts');
@@ -23,7 +24,8 @@ const {
 } = require('../kindCommon');
 
 const kind = 'marching-bands';
-const sizeFields = [{ name: 'size', label: 'Grid size', min: 3, max: 25, default: 13 }];
+// The least is the format's; the most is the editor's.
+const sizeFields = [{ name: 'size', label: 'Grid size', min: MIN_GRID_SIZE, max: 25, default: 13 }];
 const GROUPS = ['rows', 'bands'];
 const BAND_LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 

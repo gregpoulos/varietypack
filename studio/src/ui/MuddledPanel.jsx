@@ -20,17 +20,17 @@ export function MuddledPanel({ doc, check, onExport }) {
         <h2>{title}</h2>
         {byline && <p class="by">{byline}</p>}
       </div>
-      <div class="lock">
+      <div class="lock paper">
         <b>Answers are hidden in this file.</b>
         <span>You can test-solve it and build its puzzle page, but not edit it.</span>
       </div>
       {problems.length > 0 && (
-        <div id="muddled-problems" class="lock">
+        <div id="muddled-problems" class="lock paper">
           <b>This file can’t be built.</b>
           {problems.map((p, i) => <span key={i}>{p}</span>)}
         </div>
       )}
-      <dl class="facts">
+      <dl class="facts paper">
         <dt>Kind</dt><dd>{kindName(doc.kind)}</dd>
         <dt>Size</dt><dd>{countEntries(m)} entries</dd>
       </dl>

@@ -48,8 +48,7 @@ async function ready(page) {
   await page.evaluate(() => document.getElementById('hidden-input').focus());
 }
 
-// docs/CROSS_TOOL_SPEC.md → "syncUI() contract": Marching Bands scrolls the active clue
-// into view, and only when it changes, so typing within a clue never moves the page.
+// docs/CROSS_TOOL_SPEC.md → "syncUI() contract".
 test('the clue list scrolls only when the active clue changes', async ({ page }) => {
   // Short enough that, scrolled to the bottom, the first clue is off screen.
   await page.setViewportSize({ width: 400, height: 400 });

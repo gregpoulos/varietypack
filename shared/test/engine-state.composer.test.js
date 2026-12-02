@@ -10,8 +10,6 @@ function makeEl() {
   const classes = new Set();
   return {
     textContent: '',
-    style: {},
-    getAttribute(name) { return { x: '10', y: '20' }[name]; },
     classList: {
       add(c)      { classes.add(c); },
       remove(c)   { classes.delete(c); },
@@ -46,9 +44,6 @@ test('toggle does nothing once the board is solved', () => {
   assert.equal(composer.isComposing(0), false);
 });
 
-// canCompose is the one statement of where composition may open, which the Rebus button
-// reads. A locked cell (checked or revealed) can't be edited, so nothing composes on it;
-// with this, no cell is ever composing and confirmed right at once.
 test('canCompose is false on a locked cell or a solved board, true otherwise', () => {
   assert.equal(harness({ 0: 'A' }).composer.canCompose(0), true);
   assert.equal(harness({ 0: 'A' }, { locked: [0] }).composer.canCompose(0), false);
@@ -239,12 +234,6 @@ test('setLetterText sets text and the matching length class', () => {
   setLetterText(el, 'HAR');
   assert.equal(el.textContent, 'HAR');
   assert.ok(el.classList.contains('len-3'));
-});
-
-test('setLetterText pins the scale origin to the letter\'s own x,y', () => {
-  const el = makeEl();
-  setLetterText(el, 'HA');
-  assert.equal(el.style.transformOrigin, '10px 20px');
 });
 
 test('setLetterText shows the stored lowercase form uppercased', () => {

@@ -10,14 +10,11 @@ const { THEME_REGISTRY } = require('../build/themeRegistry');
 
 const COMPOSE_FIXTURE = path.join(__dirname, 'fixtures', 'compose');
 
-// This phrase is unique to print-base.css across the whole bundle, so it is a
-// reliable position marker for the shared print resets.
-const PRINT_BASE_MARKER = 'Shared print resets';
-
-// theme-base.css carries this sentinel comment so we can assert it loaded and
-// ordered correctly without depending on a specific neutral value (tokens
-// override the values, but never the comment).
-const THEME_BASE_MARKER = 'theme-base: neutral defaults';
+// Each of these appears once in the whole bundle, so it marks where its file went. They
+// are rules, not comments, since a page ships none of the comments (stripCssComments).
+const PRINT_BASE_MARKER = '#drawn-kb { display: none; }';
+// Only theme-base.css names the neutral font stack: a theme's tokens override it.
+const THEME_BASE_MARKER = '-apple-system';
 
 test('composeThemeCss: broadsheet bundle stacks base, tool base, theme-base, tokens, components, phone, print base, tool print as cascade layers', () => {
   const css = composeThemeCss(COMPOSE_FIXTURE, 'broadsheet');
@@ -52,6 +49,8 @@ test('composeThemeCss: broadsheet bundle stacks base, tool base, theme-base, tok
   assert.ok(inLayer('print', '.tool-print'));
   // Skeleton's palette must not bleed into broadsheet
   assert.ok(!css.includes('#1a1520'),            'skeleton token value must be absent');
+  // A page carries no comments.
+  assert.ok(!css.includes('/*'), 'comments must be stripped');
 });
 
 test('composeThemeCss: skeleton bundle uses skeleton tokens + shared neutral layer; no broadsheet palette', () => {

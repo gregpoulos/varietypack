@@ -23,7 +23,7 @@ const test = base.test.extend({
   baseURL: async ({ studio }, use) => use(studio.url),
 });
 
-// The kinds with a structured editor, in the start screen's order.
+// The kinds with a structured editor.
 const KINDS = Object.keys(STRUCTURED);
 
 // A repo file's absolute path, from its path relative to the repo root.
@@ -37,13 +37,13 @@ async function openStudio(page) {
   await expect(page.locator('#welcome')).toBeVisible();
 }
 
-// From the start screen, opens a kind's example (Spiral's unless told) in its editor.
+// From the start screen, opens a kind's example in its editor.
 async function chooseExample(page, kind = 'spiral') {
   await page.locator(`#welcome [data-template="${kind}"]`).click();
   await expect(page.locator('#board')).toBeVisible();
 }
 
-// Loads the studio and opens a kind's example (Spiral's unless told) in its editor.
+// Loads the studio and opens a kind's example in its editor.
 async function openExample(page, kind = 'spiral') {
   await openStudio(page);
   await chooseExample(page, kind);
@@ -97,7 +97,7 @@ async function typeBoard(page, letters) {
 }
 
 // The board's caret mark, whichever kind draws it, as markup that changes when it moves.
-const CARET = '#board .sp-caret, #board .rcaret, #board .grid-caret, #board .text-caret';
+const CARET = '#board .board-caret, #board .text-caret';
 const caretMarks = (page) => page.locator(CARET).evaluateAll(els => els.map(el => el.outerHTML).join());
 
 // Whether the element `selector` lies inside the side column's visible box. A pixel of
@@ -108,12 +108,12 @@ const inSideColumn = (page, selector) => page.evaluate((sel) => {
   return r.top >= side.top - 1 && r.bottom <= side.bottom + 1;
 }, selector);
 
-// Clicks a gap line (Snake Charmer's `.rgap`, Marching Bands' `.split-hit`). These lines
-// are axis-aligned, so their boxes have zero width and Playwright calls them hidden: the
-// click must be forced, which also skips its wait for the target to stop moving. Do that
-// wait here. Right after a clue fill the board pane is still settling, and a forced click
-// lands where the line was (about 1 run in 8 in Firefox). Spiral's gap lines are
-// diagonal, so Playwright sees them and a plain click waits on its own.
+// Clicks a gap line (`.board-gap`) on Snake Charmer's or Marching Bands' board. These
+// lines are axis-aligned, so their boxes have zero width and Playwright calls them
+// hidden: the click must be forced, which also skips its wait for the target to stop
+// moving. Do that wait here. Right after a clue fill the board pane is still settling,
+// and a forced click lands where the line was (about 1 run in 8 in Firefox). Spiral's gap
+// lines are diagonal, so Playwright sees them and a plain click waits on its own.
 async function clickGapLine(line) {
   await line.scrollIntoViewIfNeeded();
   await line.evaluate(el => new Promise(resolve => {

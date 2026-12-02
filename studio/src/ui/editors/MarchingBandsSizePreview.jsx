@@ -12,7 +12,7 @@ export function GridThumb({ n }) {
   for (let r = 0; r < n; r++) {
     for (let c = 0; c < n; c++) {
       const band = Math.min(r, c, n - 1 - r, n - 1 - c);
-      rects.push(<rect key={r * n + c} class={r * n + c === center ? 't-blk' : `t-b${band % 2}`} x={c * T} y={r * T} width={T} height={T} />);
+      rects.push(<rect key={r * n + c} class={r * n + c === center ? 'thumb-block' : `thumb-band-${band % 2}`} x={c * T} y={r * T} width={T} height={T} />);
     }
   }
   return <svg viewBox={`-1 -1 ${n * T + 2} ${n * T + 2}`} class="thumb" aria-hidden="true">{rects}</svg>;

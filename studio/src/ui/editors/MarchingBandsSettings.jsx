@@ -30,13 +30,13 @@ export function MarchingBandsSettings({ model, dispatch }) {
   return (
     <div class="size-settings">
       <div class="set-row">
-        <span>Grid size</span><output class="readout" id="grid-size">{N} × {N}</output>
+        <span class="legend">Grid size</span><output class="readout" id="grid-size">{N} × {N}</output>
         <button type="button" id="btn-resize" class="btn" aria-expanded={open} onClick={open ? () => setOpen(false) : openForm}>Change size…</button>
       </div>
       {open && (
         <form id="resize-form" class="size-form" noValidate onSubmit={e => e.preventDefault()}>
           <div class="size-fields">
-            <label class="fld"><span>Resize to</span>
+            <label class="field"><span class="legend">Resize to</span>
               <input type="number" id="resize-size" value={text} min={field.min} max={field.max} step="1" inputMode="numeric"
                 onInput={e => setText(e.currentTarget.value)} />
             </label>

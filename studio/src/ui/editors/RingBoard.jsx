@@ -63,31 +63,31 @@ export function RingBoard({ ring: cells, shape, caret, composing, starts, circle
   const hits = [];
   for (let k = 0; k < N; k++) {
     paths.push(
-      <path key={k} class={`rc shade-${entryAtPos(base + k) % 2}` + (activeCells.has(k) ? ' active' : '')}
+      <path key={k} class={`board-cell shade-${entryAtPos(base + k) % 2}` + (activeCells.has(k) ? ' active' : '')}
         data-k={k} d={rend.cellPath(k)} onClick={() => onCellClick(k)} />,
     );
     const v = cells[k];
     if (v) {
       const { tx, ty } = rend.letterCenter(k);
       const size = v.length >= 3 ? 7 : v.length === 2 ? 10 : 15;
-      letters.push(<text key={`l${k}`} class="rl" data-k={k} x={fmt(tx)} y={fmt(ty)} font-size={size}>{v.toUpperCase()}</text>);
+      letters.push(<text key={`l${k}`} class="board-letter" data-k={k} x={fmt(tx)} y={fmt(ty)} font-size={size}>{v.toUpperCase()}</text>);
     }
     if (circles.has(k)) {
       const { tx, ty } = rend.letterCenter(k);
-      marks.push(<circle key={`c${k}`} class="rcirc" cx={fmt(tx)} cy={fmt(ty)} r="15" />);
+      marks.push(<circle key={`c${k}`} class="board-circle" cx={fmt(tx)} cy={fmt(ty)} r="15" />);
     }
     const e = rend.edgeAfter((k - 1 + N) % N);                   // the edge before cell k
     const mid = { x: (e.outer.x + e.inner.x) / 2, y: (e.outer.y + e.inner.y) / 2 };
     if (startSet.has(k)) {
-      marks.push(<line key={`s1-${k}`} class={'rsplit c1' + (lap === 1 ? '' : ' weak')}
+      marks.push(<line key={`s1-${k}`} class={'board-break ch1' + (lap === 1 ? '' : ' weak')} stroke-width="3.2"
         x1={fmt(mid.x)} y1={fmt(mid.y)} x2={fmt(e.outer.x)} y2={fmt(e.outer.y)} />);
     }
     if (startSet.has(N + k)) {
-      marks.push(<line key={`s2-${k}`} class={'rsplit c2' + (lap === 2 ? '' : ' weak')}
+      marks.push(<line key={`s2-${k}`} class={'board-break ch2' + (lap === 2 ? '' : ' weak')} stroke-width="3.2"
         x1={fmt(e.inner.x)} y1={fmt(e.inner.y)} x2={fmt(mid.x)} y2={fmt(mid.y)} />);
     }
     hits.push(
-      <line key={`h${k}`} class="rgap" data-gap={k}
+      <line key={`h${k}`} class="board-gap" data-gap={k} stroke-width="11"
         x1={fmt(e.inner.x)} y1={fmt(e.inner.y)} x2={fmt(e.outer.x)} y2={fmt(e.outer.y)}
         onClick={() => onGapClick(k)}>
         <title>Split or join on lap {lap}, before this cell</title>
@@ -106,7 +106,7 @@ export function RingBoard({ ring: cells, shape, caret, composing, starts, circle
   const labels = [...byCell].map(([k, js]) => {
     const { lx, ly } = rend.labelPos(k);
     const cls = js.length > 1 ? 'clash' : starts[js[0]] < N ? 'l1' : 'l2';
-    return <text key={`n${k}`} class={`rnum ${cls}`} x={fmt(lx)} y={fmt(ly)}>{js.map(j => j + 1).join('/')}</text>;
+    return <text key={`n${k}`} class={`ring-num ${cls}`} x={fmt(lx)} y={fmt(ly)}>{js.map(j => j + 1).join('/')}</text>;
   });
 
   return (
@@ -121,7 +121,7 @@ export function RingBoard({ ring: cells, shape, caret, composing, starts, circle
         <g>{paths}</g>
         <g>{marks}</g>
         <g>{letters}{labels}</g>
-        <path class={'rcaret' + (composing ? ' composing' : '')} d={rend.cellPath(caret % N)} />
+        <path class={'board-caret' + (composing ? ' composing' : '')} d={rend.cellPath(caret % N)} />
         <g>{hits}</g>
       </svg>
     </>

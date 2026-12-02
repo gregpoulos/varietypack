@@ -11,7 +11,7 @@
 //   { kind: 'snake-charmer', header, shape: string|null,
 //     ring: string[], cut: { starts, entries }, circles: number[] /* ring indices */,
 //     orphans: [], nextId }
-const { findCoincidentStarts } = require('../../../../snake-charmer/src/validator');
+const { findCoincidentStarts, MIN_RING_SIZE } = require('../../../../snake-charmer/src/validator');
 const { SHAPE_NAMES } = require('../../../../snake-charmer/src/layout.mjs');
 const { LOOPS } = require('../../../../snake-charmer/src/entryMaps.mjs');
 const { StructureError } = require('../errors');
@@ -25,7 +25,8 @@ const {
 } = require('../kindCommon');
 
 const kind = 'snake-charmer';
-const sizeFields = [{ name: 'cells', label: 'Cells per lap', min: 8, max: 120, step: 2, default: 48 }];
+// The least and the step (an even ring) are the format's; the most is the editor's.
+const sizeFields = [{ name: 'cells', label: 'Cells per lap', min: MIN_RING_SIZE, max: 120, step: 2, default: 48 }];
 
 // ── helpers ─────────────────────────────────────────────────────────────────
 

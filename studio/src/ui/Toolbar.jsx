@@ -23,12 +23,12 @@ export function Toolbar({ state, dispatch, title, saveFailed, onHome, onJump, on
       <button type="button" id="btn-home" class="btn quiet" aria-label="Back to the start screen" onClick={onHome}>‹ Studio</button>
       {muddled && (
         <div class="doc">
-          <span id="doc-title">{title}</span>
-          <span id="doc-meta">Answers hidden</span>
+          <span id="doc-title" class="legend">{title}</span>
+          <span id="doc-meta" class="legend">Answers hidden</span>
         </div>
       )}
       {!muddled && (
-        <span id="save-status" class={saveFailed ? 'failed' : ''}>
+        <span id="save-status" class={'legend' + (saveFailed ? ' failed' : '')}>
           {saveFailed ? 'Not saved: browser storage is unavailable' : 'Saved in this browser'}
         </span>
       )}
@@ -42,7 +42,7 @@ export function Toolbar({ state, dispatch, title, saveFailed, onHome, onJump, on
             ))}
           </nav>
           <span class="anchor" ref={problems.ref}>
-            <button type="button" id="problems-chip" class={label.tone}
+            <button type="button" id="problems-chip" class={`legend ${label.tone}`}
               aria-expanded={problems.open} onClick={problems.toggle}>{label.text}</button>
             {problems.open && (
               <Diagnostics check={label.tone === 'busy' ? null : check} completeness={structured ? completeness : []}

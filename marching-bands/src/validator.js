@@ -4,6 +4,8 @@ const { HEADER_KEYS, validateCommonHeader } = require('../../shared/build/valida
 const { validateEntry, checkMuddledGuard, checkCellStyles, sameCell, warnUnknownKeys } = require('../../shared/build/validateEntry');
 const { bandCells, rowCells, onBandBottomEdge } = require('./layout.mjs');
 
+const MIN_GRID_SIZE = 3;
+
 function validate(puzzle) {
   const errors   = [];
   const warnings = [];
@@ -11,8 +13,8 @@ function validate(puzzle) {
   if (!validateCommonHeader(puzzle, 'marching-bands', errors)) return { errors, warnings };
   warnUnknownKeys(puzzle, [...HEADER_KEYS, 'rows', 'bands', 'size'], '', warnings);
 
-  if (!Array.isArray(puzzle.rows) || puzzle.rows.length < 3) {
-    errors.push('"rows" must be an array with at least 3 elements');
+  if (!Array.isArray(puzzle.rows) || puzzle.rows.length < MIN_GRID_SIZE) {
+    errors.push(`"rows" must be an array with at least ${MIN_GRID_SIZE} elements`);
     return { errors, warnings };
   }
 
@@ -41,8 +43,8 @@ function validate(puzzle) {
   const rowEntryCells = [firstResults.flatMap(r => r.cells ?? [])];   // per row: the entries' cells, flattened (empty when muddled)
   const rowEntryLengths = [firstResults.map(r => r.length)];          // per row: each entry's cell count
 
-  if (N < 3) {
-    errors.push(`Grid size N must be at least 3, got ${N}`);
+  if (N < MIN_GRID_SIZE) {
+    errors.push(`Grid size N must be at least ${MIN_GRID_SIZE}, got ${N}`);
     return { errors, warnings };
   }
 
@@ -170,4 +172,4 @@ function validate(puzzle) {
   return { errors, warnings };
 }
 
-module.exports = { validate };
+module.exports = { validate, MIN_GRID_SIZE };

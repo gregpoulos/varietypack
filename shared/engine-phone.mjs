@@ -36,7 +36,7 @@ const EDGE_SHADOW_PX = 16;
 const EDGE_SHADOW_STOPS = [[0, 1], [0.25, 0.56], [0.5, 0.25], [0.75, 0.06], [1, 0]];
 const EDGE_SIDES = ['top', 'right', 'bottom', 'left'];
 // The shapes that make up every tool's grid, which the edge shadow is clipped to.
-const GRID_SHAPES = '.cell, .cell-block, .cell-center';
+const GRID_SHAPES = '.cell, .cell-block';
 
 // Draws the zoomed grid's edge shadows into `svg`, on top of everything already in it:
 // a strip along each side of the view, darkest at the side, clipped to copies of the
@@ -196,7 +196,7 @@ function setupClueExpand(barRow, clueText, win) {
 // engine's Event wiring, after setupControls (whose #menu-btn and #menu-panel it moves).
 //   hiddenInput: #hidden-input
 //   refocus:     the engine's refocus, for the options menu row fillList adds
-//   grid:        the element holding the tool's SVG (moved as is)
+//   grid:        the tool's `.board-wrap`, holding its SVG (moved as is)
 //   lists:       the tool's clue-list elements in reading order (moved as is, so their
 //                desktop and print layouts need no wrapper)
 //   clueBar:     { el, text } for the bar row: the bar, and the element in it holding
@@ -252,7 +252,7 @@ function setupPhoneLayout({
   const head = htmlEl('div', { class: 'solve-head' },
     htmlEl('span', { class: 'solve-title' }, doc.querySelector('.title').textContent));
   if (byline && !byline.hidden) head.append(htmlEl('span', { class: 'solve-byline' }, byline.textContent));
-  const cluesBtn = htmlEl('button', { id: 'clues-btn', type: 'button' }, 'Clues');
+  const cluesBtn = htmlEl('button', { id: 'clues-btn', type: 'button', class: 'btn' }, 'Clues');
   // The done-wrong banner, shown when the board is full but wrong, lies over the title
   // (phone.css): there it hides no cell and no clue, which the solver now needs to check.
   const headSlot = htmlEl('div', { class: 'solve-head-slot' }, head, doc.getElementById('done-wrong'));
@@ -260,8 +260,7 @@ function setupPhoneLayout({
     headSlot, cluesBtn, ...(helpMenu ? [helpMenu.btn, helpMenu.panel] : []),
     doc.getElementById(MENU_BTN_ID), doc.getElementById('menu-panel'));
 
-  // Stage: the grid pane, or the list pane in its place. The grid goes in a div because
-  // Crushword's is the <svg> itself, which has no `hidden` property.
+  // Stage: the grid pane, or the list pane in its place.
   const gridPane = htmlEl('div', { id: 'grid-pane' }, grid);
   const listPane = htmlEl('div', { id: 'list-pane', hidden: '' }, ...lists);
   const listInstructions = instructionsCopy('list-instructions');
@@ -318,12 +317,12 @@ function setupPhoneLayout({
 
   const solveView = htmlEl('div', { id: 'solve-view' }, top, stage, barRow, keyboard);
   doc.querySelector('.puzzle-main').append(solveView);
-  // Pinch, drag and double-tap zoom the grid (shared/svg-zoom.mjs). Crushword's `grid` is
-  // the SVG itself, the others' a wrapper. A double-tap's first tap acts as a single tap
-  // does (a tap on the cursor's cell switches direction at once); the second only zooms.
+  // Pinch, drag and double-tap zoom the grid (shared/svg-zoom.mjs). A double-tap's first
+  // tap acts as a single tap does (a tap on the cursor's cell switches direction at
+  // once); the second only zooms.
   // The zoomed grid shades each side beyond which more grid lies: the zoom reports the
   // sides, the pane carries them as `data-more` and phone.css shows those shadows.
-  const svgNode = grid.matches('svg') ? grid : grid.querySelector('svg');
+  const svgNode = grid.querySelector('svg');
   const placeShadows = addEdgeShadows(svgNode);
   const zoom = attachSvgZoom(svgNode, {
     pane: gridPane, maxZoom: MAX_ZOOM, doubleTapZoom: DOUBLE_TAP_ZOOM,

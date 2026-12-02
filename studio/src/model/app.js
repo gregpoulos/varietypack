@@ -14,6 +14,10 @@ const doc = require('./doc');
 const { STRUCTURED } = require('./kinds');
 const { createHistory, commit, undo, redo } = require('./history');
 
+// How long the text must stay unchanged before App.jsx checks it. Here rather than in
+// App.jsx so that the e2e tests that hold the clock can read it.
+const CHECK_DELAY_MS = 300;
+
 function initialState(drafts = []) {
   return { doc: null, check: null, checkedText: null, lastGoodHtml: null,
            view: 'board', dialog: null, drafts, message: null, history: null, completeness: [], previewCheck: null };
@@ -172,4 +176,6 @@ function problemsLabel(state) {
   return { text: `Ready to export${w}`, tone: 'ok' };
 }
 
-module.exports = { initialState, reduce, phaseForJump, canExport, previewHtml, previewIsStale, usesPlaceholders, problemsLabel };
+module.exports = {
+  CHECK_DELAY_MS, initialState, reduce, phaseForJump, canExport, previewHtml, previewIsStale, usesPlaceholders, problemsLabel,
+};

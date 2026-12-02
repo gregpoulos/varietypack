@@ -5,7 +5,7 @@ import { keepBoardFocus } from './useBoardInput.js';
 // active direction, which tints the board's marks.
 export function BoardFrame({ channel, focus, inputProps, children }) {
   return (
-    <div id="board" class={'board ' + (channel === 1 ? 'in' : 'out')} onClick={focus} onMouseDown={keepBoardFocus}>
+    <div id="board" class={'board paper ' + (channel === 1 ? 'ch1' : 'ch2')} onClick={focus} onMouseDown={keepBoardFocus}>
       <input id="board-input" aria-label="Board input" {...inputProps} />
       {children}
     </div>

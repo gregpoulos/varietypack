@@ -1,7 +1,6 @@
 'use strict';
 
-// The Snake Charmer kind module's own rules. What every kind does the same way is in
-// model-kinds.test.js.
+// The Snake Charmer kind module's own rules (docs/TESTING.md → "The studio's tests").
 const { test } = require('node:test');
 const assert   = require('node:assert/strict');
 const sc       = require('../src/model/kinds/snake-charmer');

@@ -107,7 +107,7 @@ export function SnakeCharmerEditor({ dispatch, model, phase, focusRef, settings,
       )}
       tools={(
         <>
-          <label class="shape">Shape{' '}
+          <label class="shape legend">Shape{' '}
             <ShapeSelect id="shape-select" N={N} value={model.shape ?? ''} keepUnfit onChange={shape => exec('setShape', [shape || null])} />
           </label>
           <span class="tools">

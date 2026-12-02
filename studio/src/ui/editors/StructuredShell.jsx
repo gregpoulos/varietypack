@@ -35,7 +35,7 @@ export function StructuredShell({ state, dispatch, focusRef }) {
   // and clear redo.
   return (
     <PopoverScope.Provider value={`${doc.id}:${view}`}>
-      <div class="ed structured" onKeyDown={undoRedoKeys(dispatch)}>
+      <div class="editor structured" onKeyDown={undoRedoKeys(dispatch)}>
         <Editor state={state} dispatch={dispatch} model={doc.model} phase={view === 'clues' ? 'clues' : 'board'} focusRef={focusRef} settings={settings} fillClues={fillClues} header={header} />
       </div>
     </PopoverScope.Provider>

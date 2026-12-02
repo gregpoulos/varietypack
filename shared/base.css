@@ -80,26 +80,50 @@ body.has-clue-bar {
    here and not in a tool's base.css (docs/ARCHITECTURE.md → "Tool stylesheets"). */
 .puzzle-main { max-width: 1300px; margin: 0 auto; padding: 20px 16px; }
 
-.clue-section h2 {
-  font-size: 0.8rem;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  margin-bottom: 6px;
+/* A board between two clue lists, as Spiral and Marching Bands lay it out (`layout:
+   'flanked'` in buildToolHtml): the first clue list to its left and the second to its
+   right, stacking below 880px. The board is first in the DOM, so the stack reads board,
+   first list, second list with no reordering, on screen and in print. Each tool sets
+   its own --board-col, the middle column's width, and --board-col-print where print
+   differs (print-base.css). */
+.layout-flanked .puzzle-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--board-col) minmax(0, 1fr);
+  grid-template-areas: "left center right";
+  gap: 0 32px;
+  align-items: start;
+}
+.layout-flanked .puzzle-center {
+  grid-area: center;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.layout-flanked .puzzle-center ~ .clue-section { grid-area: left; }
+.layout-flanked .clue-section ~ .clue-section { grid-area: right; }
+@media (max-width: 880px) {
+  .layout-flanked .puzzle-body { display: block; }
+  .layout-flanked .clue-section { margin-top: 24px; }
 }
 
-/* Crushword's crossings panel heading, a small label like the list headings above. */
+/* The list headings, and Crushword's crossings panel heading: a small label. */
+.clue-section h2,
 #crossings h3 {
   font-size: 0.8rem;
   text-transform: uppercase;
   letter-spacing: 0.08em;
 }
+.clue-section h2 { margin-bottom: 6px; }
 
 .clue-section :is(ul, ol) { list-style: none; }
+
+/* What a click on the clues lands on (onClueClick): a clue item, Marching Bands' row or
+   band group, Crushword's crossing row. Its states are theme-components.css's. */
+.clue-target { cursor: pointer; }
 
 .clue-item {
   display: flex;
   align-items: baseline;
-  cursor: pointer;
   margin-bottom: 4px;
   padding: 2px 6px 2px 2px;
   font-size: 0.875rem;
@@ -117,8 +141,23 @@ body.has-clue-bar {
 }
 
 .cell        { cursor: pointer; }
-.cell-letter { pointer-events: none; text-anchor: middle; dominant-baseline: middle; font-weight: bold; }
-.cell-num    { pointer-events: none; text-anchor: middle; dominant-baseline: middle; }
+/* Board text is sized by font-size alone, from two properties each board sets on
+   #puzzle-svg in its own units: --letter-size and --num-size (a constant in the tool's
+   base.css; Spiral's engine writes them per puzzle). A multi-letter cell shrinks to a
+   fraction of the letter size; Crushword's engine fits it to the cell instead. A
+   font-size on these in any later layer would win and cancel the shrink;
+   shared/test/toolTemplates.test.js keeps the tools' out. */
+.cell-letter,
+.cell-num {
+  pointer-events: none;
+  text-anchor: middle;
+  dominant-baseline: middle;
+}
+.cell-letter          { font-size: var(--letter-size); font-weight: bold; }
+.cell-num             { font-size: var(--num-size); }
+.cell-letter.len-2    { font-size: calc(var(--letter-size) * 0.62); }
+.cell-letter.len-3    { font-size: calc(var(--letter-size) * 0.45); }
+.cell-letter.len-long { font-size: calc(var(--letter-size) * 0.34); }
 .style-circle { pointer-events: none; }
 /* The active cell's direction chevron (Spiral, Marching Bands). */
 #direction-chevron { fill: none; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
@@ -132,8 +171,11 @@ body.has-clue-bar {
 }
 
 /* font-family is theme-components.css's: a button inherits no font from the page. */
-button {
-  cursor: pointer;
+button { cursor: pointer; }
+
+/* A bordered button: the congratulations dialog's, the phone's Clues, Rebus. Every other
+   button sets its own border and padding. */
+.btn {
   border: 1px solid;
   padding: 6px 14px;
   font-size: 0.875rem;
@@ -149,27 +191,19 @@ button:disabled { opacity: 0.4; cursor: default; }
 /* A browser sends no mouse events to a disabled button, so a press on a disabled help row
    would take focus from the puzzle before setupPopupMenu's panel mousedown handler could
    stop it. With pointer events off, the press lands on the panel itself, where it can. */
-#help-panel button:disabled { pointer-events: none; }
+.menu-row:disabled { pointer-events: none; }
 
-/* Reserve the width of the widest label each button can show, so swapping the label
-   never reflows its container — #menu-panel for #clear-btn (shrink-to-fit width,
-   sized off this reservation, not the panel's own min-width), #controls for
-   #rebus-btn. #clear-btn swaps Clear puzzle→Are you sure?, #rebus-btn Rebus→Done.
-   The two armed buttons reserve both strings, one per line, so the width is the wider of
-   the two whichever font renders them: 'Are you sure?' is wider than 'Clear puzzle' in
-   some fonts and narrower in others (likewise 'Reveal puzzle'). #rebus-btn reserves
-   its longer string, 'Rebus'. */
-#clear-btn::after,
-#reveal-puzzle-btn::after,
-#rebus-btn::after {
+/* A button that swaps its label reserves the width of the widest one, so the swap never
+   reflows its container (setupArmedButton and setupRebusButton set `data-reserve` to the
+   text to size by; a newline starts another line, and each line counts). */
+[data-reserve]::after {
+  content: attr(data-reserve);
   display: block;
   height: 0;
   overflow: hidden;
   visibility: hidden;
+  white-space: pre;
 }
-#clear-btn::after { content: 'Clear puzzle\A Are you sure?'; white-space: pre; }
-#reveal-puzzle-btn::after { content: 'Reveal puzzle\A Are you sure?'; white-space: pre; }
-#rebus-btn::after { content: 'Rebus'; }
 
 /* Fixed, not absolute: a fixed element is always inside the viewport, so focusing it
    never scrolls the page. */
@@ -212,12 +246,13 @@ button:disabled { opacity: 0.4; cursor: default; }
   .switch-tip { transition: none; }
 }
 
-#keys-btn,
-#menu-btn {
+/* The round buttons fixed in a corner (setupKeysOverlay, setupOptionsMenu,
+   setupHelpMenu). Each id places its own. */
+.corner-btn {
   position: fixed;
-  right: var(--corner-inset);
   width: var(--corner-btn);
   height: var(--corner-btn);
+  padding: 0;
   font-size: 1rem;
   font-weight: bold;
   line-height: 1;
@@ -227,6 +262,7 @@ button:disabled { opacity: 0.4; cursor: default; }
 }
 
 #keys-btn {
+  right: var(--corner-inset);
   bottom: var(--corner-inset);
   z-index: 50;
 }
@@ -236,15 +272,9 @@ button:disabled { opacity: 0.4; cursor: default; }
    .has-clue-bar override (theme-components.css). The phone puts it in the top bar
    instead (phone.css). */
 #help-btn {
-  position: fixed;
   top: var(--corner-inset);
   right: var(--corner-btn-2);
   z-index: 110;
-  width: var(--corner-btn);
-  height: var(--corner-btn);
-  padding: 0;
-  display: grid;
-  place-items: center;
 }
 
 /* Fixed top-right corner, mirroring #keys-btn's bottom-right circle. The
@@ -253,17 +283,17 @@ button:disabled { opacity: 0.4; cursor: default; }
    why. */
 #menu-btn {
   top: var(--corner-inset);
+  right: var(--corner-inset);
   z-index: 110;
   /* The ☰ glyph's ink sits ~1px below its line box's center; asymmetric padding nudges
      it up to compensate (pinned by an e2e pixel measurement). */
-  padding-bottom: 8px;
+  padding: 6px 0 8px;
 }
 
 /* Non-modal dropdown — plain div, not <dialog>, so the page behind it stays
    interactive. The [hidden] reset above (!important) wins over this display:flex
    while the panel is closed. */
-#menu-panel,
-#help-panel {
+.menu-panel {
   position: fixed;
   top: var(--corner-btn-2);
   right: var(--corner-inset);
@@ -277,17 +307,18 @@ button:disabled { opacity: 0.4; cursor: default; }
 /* Opens under #help-btn, aligned to its right edge rather than ☰'s. */
 #help-panel { right: var(--corner-btn-2); }
 
-/* Matches #clear-btn's padding and font-size (theme-components.css)
-   so the menu-panel rows all read as plain, equally-weighted menu items — a flat
-   hoverable strip, not a bordered "submit button" next to a bare checkbox. */
+/* A row of a menu panel: the checkbox rows of ☰'s menu, Clear puzzle, and the help
+   rows. They read as plain, equally-weighted items, a flat hoverable strip, not a
+   bordered "submit button" next to a bare checkbox. Its colors are in
+   theme-components.css. */
+.menu-row { font-size: 0.8rem; padding: 6px 8px; }
+button.menu-row { width: 100%; border: none; text-align: left; }
 .menu-toggle {
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 0.8rem;
   cursor: pointer;
   white-space: nowrap;
-  padding: 6px 8px;
 }
 .menu-toggle input { cursor: pointer; }
 

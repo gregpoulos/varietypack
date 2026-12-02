@@ -20,7 +20,7 @@ export function Diagnostics({ check, completeness = [], onJump }) {
           <ul>
             {items.map(([cls, label, text, target], i) => (
               <li class={cls} key={i}>
-                <span class="lvl">{label}</span>
+                <span class="diag-level legend">{label}</span>
                 {target && onJump
                   ? <button type="button" class="diag-jump" onClick={() => onJump(target)}>{text}</button>
                   : <span>{text}</span>}

@@ -1,7 +1,6 @@
 'use strict';
 
-// What only the Snake Charmer editor does. What every editor does is in studio.spec.js,
-// as one test per kind.
+// What only the Snake Charmer editor does (docs/TESTING.md → "The studio's tests").
 const yaml = require('js-yaml');
 const { validate } = require('../snake-charmer/src/validator');
 const {
@@ -10,9 +9,9 @@ const {
 } = require('./studio-helpers');
 
 const newRing = (page, cells = 16) => newPuzzle(page, 'snake-charmer', { cells });
-const cell = (page, k) => page.locator(`.rc[data-k="${k}"]`);
-const letter = (page, k) => page.locator(`.rl[data-k="${k}"]`);
-const gap = (page, k) => page.locator(`.rgap[data-gap="${k}"]`);
+const cell = (page, k) => page.locator(`.board-cell[data-k="${k}"]`);
+const letter = (page, k) => page.locator(`.board-letter[data-k="${k}"]`);
+const gap = (page, k) => page.locator(`.board-gap[data-gap="${k}"]`);
 const lap = (page, n) => page.locator(`#cut-toggle [data-cut="${n}"]`);
 
 async function fillRing(page, letters) {
@@ -41,7 +40,7 @@ test('the size prompt previews the shapes that fit', async ({ page }) => {
 
 test('a new Snake Charmer opens on the ring', async ({ page }) => {
   await newRing(page, 16);
-  await expect(page.locator('path.rc')).toHaveCount(16);
+  await expect(page.locator('path.board-cell')).toHaveCount(16);
   await page.locator('#problems-chip').click();
   const errors = page.locator('#diagnostics .diag-error');
   await expect(errors.filter({ hasText: 'Ring cells 1–16 are empty.' })).toHaveCount(1);
@@ -77,7 +76,7 @@ test('a cell where two entries start shows both numbers', async ({ page }) => {
   await newRing(page, 16);
   await lap(page, 2).click();
   await clickGapLine(gap(page, 0));
-  await expect(page.locator('text.rnum.clash')).toHaveText('1/2');
+  await expect(page.locator('text.ring-num.clash')).toHaveText('1/2');
   await expect(page.locator('#meter-shared')).toBeVisible();
 });
 
@@ -86,7 +85,7 @@ test('an odd count draws a plain circle', async ({ page }) => {
   await cell(page, 4).click();
   await cellMenuItem(page, 'btn-delete-cell');
   await expect(page.locator('#board-note')).toBeVisible();
-  await expect(page.locator('path.rc')).toHaveCount(15);
+  await expect(page.locator('path.board-cell')).toHaveCount(15);
 });
 
 test('the shape select lists only shapes that fit', async ({ page }) => {
@@ -147,9 +146,9 @@ test('inserting a cell on lap 2, and undoing it, keeps the caret on the same lap
   await lap(page, 2).click();
   await cell(page, 3).click();
   const onCell3 = async (count) => {
-    await expect(page.locator('path.rc')).toHaveCount(count);
+    await expect(page.locator('path.board-cell')).toHaveCount(count);
     await expect(lap(page, 2)).toHaveAttribute('aria-pressed', 'true');
-    expect(await page.locator('.rcaret').getAttribute('d')).toBe(await cell(page, 3).getAttribute('d'));
+    expect(await page.locator('.board-caret').getAttribute('d')).toBe(await cell(page, 3).getAttribute('d'));
   };
   await cellMenuItem(page, 'btn-insert-before');
   await onCell3(17);

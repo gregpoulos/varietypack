@@ -58,10 +58,16 @@ stays free of file I/O so the studio can bundle it.
 array it may push complete message lines into (no trailing newline), which the
 CLI prints and the studio shows.
 
-**`buildToolHtml`.** All four tools' `buildHtml()` share one skeleton: read the
-tool's `index.html` template, compose the theme CSS, take the tool's bundled
-page script, and inject `title`, `css`, `js` and `puzzleData` into the
-template. `buildToolHtml(templateDir, { title, tool, puzzleData }, opts)` in
+**`buildToolHtml`.** All four tools' `buildHtml()` share one skeleton. The page
+itself is `shared/page.html`: the head, the header, the hidden input and the script
+tail, with slots for the body class, the active-clue bar and the board. The bar is one
+snippet, `shared/clue-bar.html`, which a tool's builder asks for with `clueBar`
+(`has-clue-bar` and a `hidden` start follow from that setting, not from template
+text). Each tool keeps only `src/template/board.html`, the contents of
+`.puzzle-body`. `buildToolHtml` reads the shell, the snippet and the board, composes
+the theme CSS, takes the tool's bundled page script, and injects `title`, `css`, `js` and `puzzleData` (`injectTemplate`
+fills the slots, indenting each fragment to its slot).
+`buildToolHtml(templateDir, { title, tool, puzzleData, clueBar }, opts)` in
 `shared/build/page.js` owns it. `tool` names the tool whose script
 `engineJs(tool)` returns (`shared/build/engineBundle.js`: esbuild, once per
 process; the studio's bundle swaps that module for the same scripts built
@@ -231,6 +237,11 @@ chevrons, secondary cells), scoped by the `class="tool-<name>"` hook on each
 `<body>`, so no per-tool theme CSS file is needed. `print-base.css` holds the
 cross-tool `@media print` resets.
 
+The chrome `engine-chrome.mjs` builds is styled by class, so elements that look alike
+share one rule: `.corner-btn` (the round buttons fixed in a corner), `.menu-panel`,
+`.menu-row` (a row of a menu panel), `.card` and `.btn` (a bordered button). Its ids
+are for script and tests, and for placing one element.
+
 **Cascade layers.** A page's stylesheet is five CSS cascade layers (`@layer`),
 weakest first: `base` (`shared/base.css`), `tool` (the tool's `base.css`), `theme`
 (the tokens, then `theme-components.css`), `phone` (`shared/phone.css`, the phone
@@ -244,14 +255,24 @@ to cross layers: among `!important` declarations the layer order runs backwards 
 one `!important` in the stylesheet, the `[hidden]` reset in the `base` layer, relies
 on that to win everywhere).
 
+**Comments.** A page carries none of the stylesheets' comments: `composeThemeCss` reads
+each file through `stripCssComments` (`shared/build/stripCssComments.js`, hand-rolled
+because esbuild isn't in the studio), so a comment-only edit to a stylesheet builds
+byte-identical pages. `shared/test/stripCssComments.test.js` pins that every stylesheet
+minifies the same with and without stripping.
+
 **Tool stylesheets.** A tool's `base.css` and `print.css` lay out the tool's own
 containers: the grid or ring, the clue columns, where each sits on the page and on
 paper. How shared elements look (the page column, clue headings, clue rows and their
 numbers) is set once, in `shared/base.css` and `print-base.css`, so the tools
 can't drift apart one stylesheet at a time. A tool's stylesheets set
 no type style (size, line height, letter spacing, weight, case, family) except on the
-text drawn on its board, whose sizes follow its geometry. `shared/test/toolTemplates.test.js`
-enforces this, along with the markup every template shares.
+labels drawn on its board, whose sizes follow its geometry. `shared/test/toolTemplates.test.js`
+enforces this, along with where shared elements sit on the page. Board letters and
+numbers are sized in `shared/base.css` from `--letter-size` and `--num-size`, which a
+tool sets on its board in the board's own units, so a multi-letter cell's smaller text
+is one rule for every tool but Crushword, whose engine fits each cell's text to the cell's
+width instead (`fitLetterToCell`).
 
 `composeThemeCss(templateDir, theme, fontMode, themeTokens)` in
 `shared/build/themes.js` owns theme defaulting (to `broadsheet`) and the layers

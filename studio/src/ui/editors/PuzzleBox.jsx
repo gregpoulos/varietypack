@@ -32,25 +32,25 @@ export function PuzzleBox({ model, dispatch }) {
       <h3 id="puzzle-legend" class="legend">Puzzle</h3>
       {/* The title wraps in the narrow column, so it is a textarea that refuses line
           breaks: Enter does nothing, and a pasted break becomes a space. */}
-      <AutoTextarea id="header-title" class="hs-title" aria-label="Title" placeholder="Untitled puzzle" value={h.title}
+      <AutoTextarea id="header-title" class="puzzle-box-title" aria-label="Title" placeholder="Untitled puzzle" value={h.title}
         style={{ fontSize: `${titleSizePx(h.title.length)}px` }} maxlength={HEADER_LIMITS.title} spellcheck={false}
         onKeyDown={e => { if (e.key === 'Enter') e.preventDefault(); }}
         onInput={e => setField('title', e.currentTarget.value.replace(/\s*[\r\n]+\s*/g, ' '))} />
-      <div class="hs-byline">
-        <label class="hs-cap" for="header-author">By</label>
-        <Fit kind="inline" id="header-author" aria-label="Author" class="hs-inline" placeholder="author" value={author} maxlength={HEADER_LIMITS.author} onInput={set('author')} />
-        <label class="hs-cap" for="header-date">Date</label>
-        <Fit kind="inline" id="header-date" aria-label="Date" class="hs-inline" placeholder="date" value={date} maxlength={HEADER_LIMITS.date} onInput={set('date')} />
+      <div class="puzzle-box-byline">
+        <label class="puzzle-box-cap legend" for="header-author">By</label>
+        <Fit kind="inline" id="header-author" aria-label="Author" class="puzzle-box-inline" placeholder="author" value={author} maxlength={HEADER_LIMITS.author} onInput={set('author')} />
+        <label class="puzzle-box-cap legend" for="header-date">Date</label>
+        <Fit kind="inline" id="header-date" aria-label="Date" class="puzzle-box-inline" placeholder="date" value={date} maxlength={HEADER_LIMITS.date} onInput={set('date')} />
       </div>
       {/* A textarea draws no ellipsis, so the collapsed field is a display of the first
           lines with the real textarea laid over it, invisible: a press lands on the
           textarea, which grows in place while it has focus. Most puzzles have no
           instructions, so an empty field is only a quiet prompt, not tape. */}
-      <div class={'hs-instructions-wrap' + (h.instructions || editingInstructions ? ' tape' : ' empty')}>
-        <div class={'hs-instructions-line' + (h.instructions ? '' : ' empty')} aria-hidden="true" hidden={editingInstructions}>
+      <div class={'puzzle-box-instructions-wrap' + (h.instructions || editingInstructions ? ' tape' : ' empty')}>
+        <div class={'puzzle-box-instructions-line' + (h.instructions ? '' : ' empty')} aria-hidden="true" hidden={editingInstructions}>
           {h.instructions || 'Add instructions'}
         </div>
-        <AutoTextarea id="header-instructions" class={'hs-instructions' + (editingInstructions ? '' : ' collapsed')}
+        <AutoTextarea id="header-instructions" fitting={editingInstructions} class={'puzzle-box-instructions' + (editingInstructions ? '' : ' collapsed')}
           placeholder="Add instructions" aria-label="Instructions" value={h.instructions ?? ''} onInput={set('instructions')}
           onFocus={() => setEditingInstructions(true)} onBlur={() => setEditingInstructions(false)} />
       </div>

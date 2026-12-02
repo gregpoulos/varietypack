@@ -64,7 +64,7 @@ test('paper text stays readable on every channel tint', () => {
 // Fills and backgrounds are what text sits on. Strokes are exempt, though Marching Bands'
 // loop stroke does sit under letters (always --paper-ink, about 7:1 on its 50% mix).
 test('every tinted fill or background goes through a --tint-* token', () =>
-  assert.doesNotMatch(css, /(fill|background(-color)?):\s*color-mix\(in srgb,\s*var\(--(ch[12]|dirc)\)\s+\d/));
+  assert.doesNotMatch(css, /(fill|background(-color)?):\s*color-mix\(in srgb,\s*var\(--(ch[12]|channel)\)\s+\d/));
 
 // Text that inherits the plate's white must not land on a light background, and the
 // browser's default placeholder color fails contrast on paper.

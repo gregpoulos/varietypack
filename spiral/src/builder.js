@@ -18,6 +18,8 @@ function buildHtml(prepared, opts) {
     title: prepared.title,
     tool: 'spiral',
     puzzleData,
+    clueBar: 'always',
+    layout: 'flanked',
   }, opts);
 }
 

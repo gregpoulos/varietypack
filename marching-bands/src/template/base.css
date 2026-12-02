@@ -1,16 +1,9 @@
-.puzzle-body {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) min-content minmax(0, 1fr);
-  grid-template-areas: "left center right";
-  gap: 0 24px;
-  align-items: start;
-}
+body { --board-col: min-content; }
 
-.puzzle-center        { grid-area: center; display: flex; flex-direction: column; align-items: center; gap: 12px; position: sticky; top: 16px; align-self: start; }
-.clue-section-rows    { grid-area: left; }
-.clue-section-bands   { grid-area: right; }
+.puzzle-center { align-items: center; position: sticky; top: 16px; align-self: start; }
 
-#grid-wrap {
+/* The board's box: the row labels' column beside the SVG's cells. */
+.board-wrap {
   display: flex;
   flex-direction: row;
   align-items: flex-start;
@@ -24,14 +17,9 @@
   user-select: none;
 }
 
-#puzzle-svg { display: block; overflow: visible; }
-
-.cell-letter { font-size: 14px; dominant-baseline: central; }
-
-.clue-group {
-  border-radius: var(--theme-clue-radius);
-  cursor: pointer;
-}
+#puzzle-svg { display: block; overflow: visible; --letter-size: 14px; }
+.cell-letter { dominant-baseline: central; }
+.band-label  { font-size: 8px; }
 
 /* A .clue-num holding the row or band (.clue-parent) and the entry's letter. */
 .clue-label {
@@ -51,9 +39,8 @@
    above the grid is padding inside that background rather than `top`, which would let
    scrolled clue text show through. */
 @media (max-width: 880px) {
-  .puzzle-body { display: block; }
   .puzzle-center { align-items: stretch; top: 0; padding-top: 16px; z-index: 1; }
-  #grid-wrap { justify-content: center; }
+  .board-wrap { justify-content: center; }
   /* Only when stacked: in the wide layout's min-content column, a percentage max-width
      can give the SVG zero min-content width and collapse it. */
   #puzzle-svg { max-width: 100%; height: auto; }

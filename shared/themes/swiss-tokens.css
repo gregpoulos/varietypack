@@ -4,9 +4,6 @@
    letter and a red for the wrong slash. Overrides theme-base. */
 :root {
   --theme-font-body:    'Helvetica Neue', Helvetica, Arial, sans-serif;
-  --theme-font-display: var(--theme-font-body);
-  --theme-font-button:  var(--theme-font-body);
-  --theme-font-cell:    var(--theme-font-body);
 
   --theme-color-header-rule: #111111;
   --theme-header-align:      left;
@@ -44,7 +41,6 @@
   --theme-color-active-clue: var(--theme-color-highlight);
 
   --theme-color-band-even:       #ececec;
-  --theme-color-clue-hover:      #eeeeee;
   --theme-color-secondary-entry: #e2e2e2;
   --theme-clue-radius:           0;
 
@@ -61,7 +57,7 @@
 
   --theme-color-circle:      #8a8a8a;
   --theme-color-curl:        #111111;
-  --theme-color-cell-center: #111111;
+  --theme-color-block: #111111;
 
   --theme-color-overlay:         rgba(255, 255, 255, 0.75);
   --theme-color-congrats-bg:     #111111;

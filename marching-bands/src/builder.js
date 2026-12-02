@@ -19,6 +19,7 @@ function buildHtml(prepared, opts) {
     title: prepared.title,
     tool: 'marching-bands',
     puzzleData,
+    layout: 'flanked',
   }, opts);
 }
 

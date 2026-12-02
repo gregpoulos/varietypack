@@ -3,7 +3,8 @@
 // Browser-engine behavior specific to Snake Charmer: the ring's own navigation and
 // cross-loop highlighting, the menu's place in the clue bar, and the touch-tap path into
 // composition (WebKit only). What it shares with the other engines is in
-// e2e/shared.spec.js. Cell ids count ring positions from 0 (cell-0 is the first).
+// e2e/shared.spec.js. Its cell ids start at cell-0 (docs/CROSS_TOOL_SPEC.md → "Engine
+// bootstrap & structure").
 
 const { test, expect } = require('@playwright/test');
 const path = require('path');

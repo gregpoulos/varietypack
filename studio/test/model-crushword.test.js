@@ -1,8 +1,6 @@
 'use strict';
 
-// The Crushword kind module's own rules. What every kind does the same way is in
-// model-kinds.test.js, and the editor's keyboard rules in
-// model-crushword-editing.test.js.
+// The Crushword kind module's own rules (docs/TESTING.md → "The studio's tests").
 const { test } = require('node:test');
 const assert   = require('node:assert/strict');
 const cw       = require('../src/model/kinds/crushword');

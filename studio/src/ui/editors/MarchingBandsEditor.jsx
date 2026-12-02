@@ -20,7 +20,7 @@ const { commands, rowOf, colOf, entryOfCell, entryIds, pathIds, isCenter, groupN
 const { CELL, cellCenter, boundary } = geometry;
 const GROUPS = ['rows', 'bands'];
 const other = (m) => (m === 'rows' ? 'bands' : 'rows');
-const cls = (group) => (group === 'rows' ? 'c1' : 'c2');
+const cls = (group) => (group === 'rows' ? 'ch1' : 'ch2');
 
 // The structured Marching Bands editor. The caret is a 0-based flat cell index (id - 1)
 // and is never the center block; `mode` is 'rows' or 'bands'. Keys: a–z fill and advance
@@ -125,7 +125,7 @@ export function MarchingBandsEditor({ dispatch, model, phase, focusRef, settings
       for (let i = mode === 'rows' ? 1 : 0; i < L; i++) {
         const e = edgeOf(mode, g, i);
         hits.push(
-          <line key={`${g}:${i}`} class="split-hit" data-gap={`${mode}:${g}:${i}`} x1={e.x1} y1={e.y1} x2={e.x2} y2={e.y2}
+          <line key={`${g}:${i}`} class="board-gap" stroke-width="11" data-gap={`${mode}:${g}:${i}`} x1={e.x1} y1={e.y1} x2={e.x2} y2={e.y2}
             onClick={() => {
               if (i === 0) say(FIRST_ENTRY_MESSAGE.bands);
               else exec('toggleBreak', [mode, g, i]);

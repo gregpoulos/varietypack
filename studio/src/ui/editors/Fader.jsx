@@ -8,7 +8,7 @@ export function Fader({ id, label, min, max, value, onChange }) {
   const steps = Array.from({ length: max - min + 1 }, (_, i) => min + i);
   return (
     <fieldset class="engraved fader-group">
-      <legend>{label}</legend>
+      <legend class="legend">{label}</legend>
       <div class="fader-ladder" aria-hidden="true">
         {steps.map(n => <span key={n} class={'led amber' + (n <= value ? ' lit' : '')}></span>)}
       </div>

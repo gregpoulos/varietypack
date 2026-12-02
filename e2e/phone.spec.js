@@ -13,15 +13,16 @@
 const { test, expect } = require('@playwright/test');
 const { buildPuzzleFile } = require('../test/helpers');
 const { LOOPS } = require('../snake-charmer/src/entryMaps.mjs');
+const { buildEntryMaps } = require('../crushword/src/typing.mjs');
 const path = require('path');
 const os   = require('os');
 const fs   = require('fs');
 const {
-  TOOL_FIXTURES, LONG_CLUE, MUDDLED_CW, BAR_TEXT, buildClueVariant, dismissIntro, scrollFlush,
+  TOOL_FIXTURES, LONG_CLUE, MUDDLED_CW, BAR_TEXT, buildClueVariant, dismissIntro, missedCenters, scrollFlush,
 } = require('./mobile');
 const {
-  answers, buildPuzzle, buildVariant, buildWithClues, fillBoard, findCrushwordCell, SNAKE_CHARMER_LONG_ENTRY,
-  stubExampleCom, writeFrameHost,
+  answers, buildPuzzle, buildVariant, buildWithClues, crushwordGrid, fillBoard, findCrushwordCell,
+  SNAKE_CHARMER_LONG_ENTRY, stubExampleCom, writeFrameHost,
 } = require('./helpers');
 const { startServer } = require('./studio-server');
 
@@ -551,10 +552,11 @@ test('[crushword] after typing in the list view, the grid\'s caret is in the act
 
 // A multi-letter cell typed in the list view is fit to its cell (fitLetterToCell) while
 // the grid is hidden and can't be measured; it's fit again when the grid shows. The
-// default font fits the cap unshrunk, so a larger one stands in for a wide theme font.
+// default font fits the cap unshrunk, so a larger letter size stands in for a wide theme
+// font. It is the board's own, not a font-size on the letter, which would beat the fit's.
 test('[crushword] a cell filled to the cap from the list view fits its grid cell', async ({ page }) => {
   await load(page, 'crushword');
-  await page.addStyleTag({ content: '.cell-letter { font-size: 24px !important; }' });
+  await page.addStyleTag({ content: '#puzzle-svg { --letter-size: 24px; }' });
   const max = await page.evaluate(() => window.PUZZLE_DATA.maxCellLetters);
   await openList(page);
   await listCells(page, 2).nth(1).tap();
@@ -622,24 +624,16 @@ for (const tool of ['crushword', 'marching-bands']) {
     expect(await box(page, '#puzzle-svg')).toEqual(grid);
     expect(await box(page, '#solve-bar')).toEqual(bar);
     expect(await box(page, '.solve-top')).toEqual(top);
-    const onTop = sel => page.locator(sel).evaluate(el => {
-      const r = el.getBoundingClientRect();
-      return el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
-    });
     const b = await box(page, '#done-wrong');
     expect(b.y).toBeGreaterThanOrEqual(top.y);
     expect(b.y + b.height).toBeLessThanOrEqual(top.y + top.height + 1);
-    expect(await onTop('#done-wrong'), 'the banner is on top in the top bar').toBe(true);
-    expect(await onTop('.solve-top')).toBe(true);
-    expect(await onTop(tool === 'crushword' ? '#active-clue-bar' : '#clue-navigator'), 'the clue shows').toBe(true);
+    expect(await missedCenters(page, '#done-wrong'), 'the banner is on top in the top bar').toEqual([]);
+    expect(await missedCenters(page, '.solve-top')).toEqual([]);
+    const clue = tool === 'crushword' ? '#active-clue-bar' : '#clue-navigator';
+    expect(await missedCenters(page, clue), 'the clue shows').toEqual([]);
     // Every cell is on screen with the view flush, and a tap at its center reaches it.
     await scrollFlush(page);
-    const missed = await page.locator('.cell').evaluateAll(cells => cells.filter(c => {
-      const r = c.getBoundingClientRect();
-      const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-      return !hit || !(hit === c || c.contains(hit));
-    }).map(c => c.id));
-    expect(missed).toEqual([]);
+    expect(await missedCenters(page, '.cell')).toEqual([]);
     // The Clues screen keeps it, where it covers nothing either.
     await openList(page);
     await expect(banner).toBeVisible();
@@ -811,24 +805,18 @@ test.describe('crushword', () => {
   });
 
   // The arrows set the direction, so there is no Across ⇄ Down key: ▴ ▾ read Down, ◂ ▸
-  // Across, each moving one cell. A cell whose four neighbors all have both entries keeps
-  // the grid's auto-flip out of it.
+  // Across, each moving one cell. They walk a square of cells that each have both
+  // entries, which keeps the grid's auto-flip out of it.
   test('the arrows move one cell and switch the direction to their own axis', async ({ page }) => {
     await load(page, 'crushword');
-    const { cols, cell } = await page.evaluate(() => {
-      const { grid } = window.PUZZLE_DATA;
-      const open = (r, c) => grid[r] !== undefined && grid[r][c] === '.';
-      const both = (r, c) => open(r, c) && (open(r, c - 1) || open(r, c + 1)) && (open(r - 1, c) || open(r + 1, c));
-      for (let r = 1; r < grid.length - 1; r++) {
-        for (let c = 1; c < grid[r].length - 1; c++) {
-          if (both(r, c) && both(r + 1, c) && both(r, c - 1) && both(r + 1, c - 1) && both(r - 1, c - 1)) {
-            return { cols: grid[r].length, cell: r * grid[r].length + c + 1 };
-          }
-        }
-      }
-      return {};
-    });
-    expect(cell, 'fixture has a cell with crossed neighbors').toBeDefined();
+    const grid = await crushwordGrid(page);
+    const cols = grid[0].length;
+    const { across, down } = buildEntryMaps(grid);
+    const both = n => across.at[n] !== undefined && down.at[n] !== undefined;
+    // The square's top-right cell, not in the first column.
+    const cell = Object.keys(across.at).map(Number)
+      .find(n => (n - 1) % cols > 0 && [n, n + cols, n + cols - 1, n - 1].every(both));
+    expect(cell, 'fixture has a square of cells with both entries').toBeDefined();
     const dir = page.locator(SWITCH_STATE.crushword);
     const arrow = name => page.locator(`#drawn-kb [data-key="${name}"]`);
     await page.locator('#cell-' + cell).tap();

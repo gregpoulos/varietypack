@@ -33,7 +33,7 @@ export function Preview({ state, dispatch }) {
 
   return (
     <>
-      <div class="pv-bar">
+      <div class="preview-bar">
         <span class="legend">Puzzle page</span>
         <label class="theme-pick"><span class="legend">Theme</span>
           <select id="opt-theme" class="readout" value={previewTheme(doc, check)}
@@ -45,24 +45,24 @@ export function Preview({ state, dispatch }) {
           onChange={v => setOption('hashedPreview', v)}>Answers hidden</LatchKey>
         <LatchKey id="opt-phone" checked={doc.options.phoneWidth}
           onChange={v => setOption('phoneWidth', v)}>Phone width</LatchKey>
-        <span class="pv-end">
-          <span id="preview-placeholders" class="status" hidden={!usesPlaceholders(state)}>Empty clues show placeholder text here</span>
+        <span class="preview-end">
+          <span id="preview-placeholders" class="status legend" hidden={!usesPlaceholders(state)}>Empty clues show placeholder text here</span>
           {previewIsStale(state) && (
-            <span id="preview-stale" class="status"><span class="led red lit" aria-hidden="true"></span>Out of date: fix the problems to rebuild</span>
+            <span id="preview-stale" class="status legend"><span class="led red lit" aria-hidden="true"></span>Out of date: fix the problems to rebuild</span>
           )}
           {solvedMs !== null && (
-            <span id="preview-solved" class="status"><span class="led green lit" aria-hidden="true"></span>Test-solved in {formatSolveTime(solvedMs)}</span>
+            <span id="preview-solved" class="status legend"><span class="led green lit" aria-hidden="true"></span>Test-solved in {formatSolveTime(solvedMs)}</span>
           )}
         </span>
       </div>
-      <div class="pv-stage">
+      <div class="preview-stage">
         {/* Keyed by its page: a new page in an existing frame is a navigation, which the
             browser adds to the session history (Back would step through it), where a new
             frame's first page replaces nothing. Both reload it, so a test-solve is lost
             either way. */}
         <iframe id="preview" key={html ?? ''} ref={frameRef} title="Puzzle preview" sandbox="allow-scripts"
           srcdoc={html ?? ''} class={doc.options.phoneWidth ? 'phone' : ''} />
-        {!html && <p class="pv-empty">Nothing to preview yet. Fix the problems to build the puzzle page.</p>}
+        {!html && <p class="preview-empty">Nothing to preview yet. Fix the problems to build the puzzle page.</p>}
       </div>
     </>
   );

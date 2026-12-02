@@ -3,10 +3,10 @@
 // Every kind module exports `kind`, `sizeFields`, `isModel` (enough shape that the editor
 // can open a model, a draft say, without crashing), `newModel`, `fromYaml` (which throws
 // a StructureError for a file it can't represent), `toYaml`, `completeness`, `commands`
-// (including kindCommon's commonCommands; a command that changes nothing returns the
-// model itself) and `mapEntries` (a copy with every entry replaced by fn(entry), for
-// placeholderClues.js); anything else it exports serves its own editor. Pure and
-// CommonJS. studio/test/model-kinds.test.js checks the contract over every kind.
+// (including kindCommon's commonCommands; one aimed at an entry or a loose clue that is
+// gone returns the model itself) and `mapEntries` (a copy with every entry replaced by
+// fn(entry), for placeholderClues.js); anything else it exports serves its own editor.
+// Pure and CommonJS. studio/test/model-kinds.test.js checks the contract over every kind.
 //
 // Model:
 //   { kind: 'spiral', header, cells: string[],          // inward order: index 0 is cell 1 (outermost)
@@ -16,6 +16,7 @@
 // An outward entry [s, e) covers cell indices T-1-s down to T-e.
 const { StructureError } = require('../errors');
 const { sameCell } = require('../../../../shared/build/validateEntry');
+const { MIN_CELLS } = require('../../../../spiral/src/validator');
 const { formatCell } = require('../cells');
 const { ranges, entryAt, addBreak, removeBreak, reanchor } = require('../starts');
 const { newEntry, entryFromYaml, entryToYaml, circledPositions } = require('../entries');
@@ -26,7 +27,8 @@ const {
 } = require('../kindCommon');
 
 const kind = 'spiral';
-const sizeFields = [{ name: 'cells', label: 'Cells', min: 40, max: 200, default: 78 }];
+// The least is the format's; the most is the editor's.
+const sizeFields = [{ name: 'cells', label: 'Cells', min: MIN_CELLS, max: 200, default: 78 }];
 const CUTS = ['inward', 'outward'];
 
 // ── helpers ─────────────────────────────────────────────────────────────────

@@ -7,7 +7,8 @@
   justify-content: center;
 }
 
-#ring-wrap {
+/* The board's column: the loop toggle and Rebus, the ring, the done-wrong banner. */
+.puzzle-center {
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
@@ -18,13 +19,13 @@
   max-width: 100%;
 }
 
-#ring-container {
+.board-wrap {
   margin-top: 40px;
   position: relative;
   min-width: 280px;
 }
 
-#ring-svg {
+#puzzle-svg {
   display: block;
   width: 100%;
   height: auto;
@@ -36,5 +37,4 @@
   max-width: 420px;
 }
 
-.cell-num    { font-size: 9px; }
-.cell-letter { font-size: 14px; }
+#puzzle-svg { --letter-size: 14px; --num-size: 9px; }

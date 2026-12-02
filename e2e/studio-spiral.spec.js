@@ -1,8 +1,7 @@
 'use strict';
 
 // What only the Spiral editor does, and shared editor code that one kind is enough to
-// cover (each such test says so). What every editor does is in studio.spec.js, as one
-// test per kind.
+// cover, each such test saying so (docs/TESTING.md → "The studio's tests").
 const fs   = require('fs');
 const yaml = require('js-yaml');
 const { buildFromObject } = require('../shared/build/buildFromObject');
@@ -16,8 +15,8 @@ const {
 const REBUS_40 = 'spiral/test/fixtures/rebus-40.yaml';
 
 const newSpiral = (page) => newPuzzle(page, 'spiral', { cells: 40 });
-const cell = (page, i) => page.locator(`.sp-cell[data-index="${i}"]`);
-const letter = (page, i) => page.locator(`.sp-ltr[data-index="${i}"]`);
+const cell = (page, i) => page.locator(`.board-cell[data-index="${i}"]`);
+const letter = (page, i) => page.locator(`.board-letter[data-index="${i}"]`);
 
 // ---- new puzzles and typing -------------------------------------------------
 
@@ -27,7 +26,7 @@ test('a new Spiral asks for its size, then opens the structured editor', async (
   await expect(page.locator('#size-preview')).toHaveCount(0);
   await page.locator('#new-size-cells').fill('40');
   await page.locator('#new-size-create').click();
-  await expect(page.locator('.sp-cell')).toHaveCount(40);
+  await expect(page.locator('.board-cell')).toHaveCount(40);
   await expect(page.locator('#problems-chip')).toContainText('problem');
   await page.locator('#problems-chip').click();
   const errors = page.locator('#diagnostics .diag-error');
@@ -107,9 +106,9 @@ test('keys the editor does not use are left to the browser', async ({ page }) =>
 
 test('a boundary click splits an inward entry', async ({ page }) => {
   await newSpiral(page);
-  await page.locator('.sp-gap[data-gap="4"]').click();
+  await page.locator('.board-gap[data-gap="4"]').click();
   await expect(page.locator('#meter-inward')).toContainText('2 entries');
-  const mark = page.locator('.sp-break.in[data-gap="4"]');
+  const mark = page.locator('.board-break.ch1[data-gap="4"]');
   await expect(mark).toHaveCount(1);
   await expect(mark).not.toHaveClass(/weak/);
 });
@@ -123,7 +122,7 @@ test('"." switches cuts and "|" breaks the outward cut', async ({ page }) => {
   await page.locator('#board-input').focus();
   await page.keyboard.press('|');
   await expect(page.locator('#meter-outward')).toContainText('2 entries');
-  await expect(page.locator('.sp-break.out[data-gap="11"]')).toHaveCount(1);
+  await expect(page.locator('.board-break.ch2[data-gap="11"]')).toHaveCount(1);
 });
 
 test('Insert cell after and before put a new empty cell on that side of the caret', async ({ page }) => {
@@ -132,7 +131,7 @@ test('Insert cell after and before put a new empty cell on that side of the care
   await type(page, 'ABC');
   await cell(page, 1).click();
   await cellMenuItem(page, 'btn-insert-after');
-  await expect(page.locator('.sp-cell')).toHaveCount(41);
+  await expect(page.locator('.board-cell')).toHaveCount(41);
   await expect(page.locator('#meter-cells')).toContainText('41');
   await expect(letter(page, 1)).toHaveText('B');
   await expect(letter(page, 2)).toHaveCount(0);
@@ -147,17 +146,17 @@ test('Insert cell after and before put a new empty cell on that side of the care
 test('clicking the selected cell again switches direction, but focus given by opening does not count', async ({ page }) => {
   await newSpiral(page);
   await expect(page.locator('#board-input')).toBeFocused();
-  await page.locator('.sp-cell.caret').click();
+  await page.locator('.board-cell.caret').click();
   await expect(page.locator('#cut-toggle [data-cut="inward"]')).toHaveAttribute('aria-pressed', 'true');
-  await page.locator('.sp-cell.caret').click();
+  await page.locator('.board-cell.caret').click();
   await expect(page.locator('#cut-toggle [data-cut="outward"]')).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('after a click on a gap (no blur), the first click on the caret cell switches direction', async ({ page }) => {
   await newSpiral(page);
   await expect(page.locator('#board-input')).toBeFocused();
-  await page.locator('.sp-gap[data-gap="20"]').click();
-  await page.locator('.sp-cell.caret').click();
+  await page.locator('.board-gap[data-gap="20"]').click();
+  await page.locator('.board-cell.caret').click();
   await expect(page.locator('#cut-toggle [data-cut="outward"]')).toHaveAttribute('aria-pressed', 'true');
 });
 
@@ -165,7 +164,7 @@ test('after a click on a gap (no blur), the first click on the caret cell switch
 
 test('undo restores a removed break', async ({ page }) => {
   await newSpiral(page);
-  const gap = page.locator('.sp-gap[data-gap="4"]');
+  const gap = page.locator('.board-gap[data-gap="4"]');
   await gap.click();
   await expect(page.locator('#meter-inward')).toContainText('2 entries');
   await gap.click();
@@ -246,7 +245,7 @@ test('the title wraps but never takes a line break', async ({ page }) => {
 test('long instructions show as a few clipped lines until the field is focused', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await newSpiral(page);
-  const line = page.locator('.hs-instructions-line');
+  const line = page.locator('.puzzle-box-instructions-line');
   const field = page.locator('#header-instructions');
   await expect(line).toHaveText('Add instructions');
   await field.fill('A long instruction. '.repeat(30));
@@ -279,9 +278,9 @@ test('a complete puzzle exports YAML that validates', async ({ page }) => {
   await newSpiral(page);
   await cell(page, 0).click();
   await type(page, 'ABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMN');
-  await page.locator('.sp-gap[data-gap="20"]').click();
+  await page.locator('.board-gap[data-gap="20"]').click();
   await page.locator('#cut-toggle [data-cut="outward"]').click();
-  await page.locator('.sp-gap[data-gap="20"]').click();
+  await page.locator('.board-gap[data-gap="20"]').click();
   await page.locator('#header-title').fill('Made In The Studio');
   await showPhase(page, 'clues');
   const inputs = page.locator('.clue-input');
@@ -376,8 +375,8 @@ test('keys typed in a clue stay in the clue', async ({ page }) => {
   await openExample(page, 'spiral');
   await showPhase(page, 'clues');
   const board = () => page.evaluate(() => ({
-    letters: [...document.querySelectorAll('.sp-ltr')].map(e => e.textContent).join(''),
-    breaks: document.querySelectorAll('.sp-break').length,
+    letters: [...document.querySelectorAll('.board-letter')].map(e => e.textContent).join(''),
+    breaks: document.querySelectorAll('.board-break').length,
   }));
   const before = await board();
   const direction = () => page.locator('#cut-toggle [aria-pressed="true"]').getAttribute('data-cut');
@@ -421,10 +420,10 @@ test('the display text is edited on the selected row and reports its match', asy
 test('a removed break\'s clue goes to the orphan tray and can be reattached', async ({ page }) => {
   await newSpiral(page);
   await showPhase(page, 'clues');
-  await page.locator('.sp-gap[data-gap="4"]').click();
+  await page.locator('.board-gap[data-gap="4"]').click();
   await cell(page, 10).click();
   await page.locator('.clue-row.on .clue-input').fill('second entry clue');
-  await page.locator('.sp-gap[data-gap="4"]').click();
+  await page.locator('.board-gap[data-gap="4"]').click();
   await expect(page.locator('#orphan-tray .orphan')).toHaveCount(1);
   await page.locator('#orphan-tray .orphan-target').selectOption('inward:0');
   await page.locator('#orphan-tray .orphan-attach').click();

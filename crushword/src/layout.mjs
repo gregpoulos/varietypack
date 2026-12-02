@@ -23,7 +23,7 @@ function svgSize(grid, cellWidth, cellHeight) {
 // rebus — see docs/CROSS_TOOL_SPEC.md -> "Enter / Rebus button — rebus entry" for the
 // per-cell version of that rule). WIDTH_STEP is a hand-picked constant, not
 // derived from font metrics — it just needs to comfortably fit
-// `maxCellLetters` characters at the engine's fixed cell font-size.
+// `maxCellLetters` characters at the letter size base.css sets.
 const WIDTH_STEP = 10;
 function cellDimensions(maxCellLetters, baseSize = 34) {
   return { width: baseSize + (maxCellLetters - 1) * WIDTH_STEP, height: baseSize };

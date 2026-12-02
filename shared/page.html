@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{{TITLE}}</title>
+  <style>{{CSS}}</style>
+</head>
+<body class="{{BODY_CLASS}}">
+  {{CLUE_BAR}}
+  <div class="puzzle-main">
+    <div class="puzzle-header">
+      <h1 class="title">{{TITLE}}</h1>
+      <p class="byline"></p>
+    </div>
+    <div id="instructions" class="instructions" hidden></div>
+    <div class="puzzle-body">
+      {{BOARD}}
+    </div>
+  </div>
+  <input id="hidden-input" type="text" autocomplete="off" autocorrect="off"
+         autocapitalize="off" spellcheck="false" aria-hidden="true">
+  <script>
+    {{PUZZLE_DATA}}
+  </script>
+  <script>{{JS}}</script>
+</body>
+</html>

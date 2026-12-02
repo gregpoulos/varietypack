@@ -29,7 +29,7 @@ function walk(dir, keep, out = []) {
 function assetFiles() {
   const shared = path.join(ROOT, 'shared');
   const files = [
-    ...fs.readdirSync(shared).filter(f => /\.css$/.test(f)).map(f => path.join(shared, f)),
+    ...fs.readdirSync(shared).filter(f => /\.(css|html)$/.test(f)).map(f => path.join(shared, f)),
     ...walk(path.join(shared, 'themes'), p => /\.(css|woff2)$/.test(p)),
   ];
   for (const tool of KINDS) {

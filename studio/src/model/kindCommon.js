@@ -110,7 +110,9 @@ function emptyCellsProblems(cells, place) {
 function commonCommands(mapEntries) {
   return {
     setHeader: (model, field, value) => ({ ...model, header: setHeaderField(model.header, field, value) }),
-    discardOrphan: (model, orphanId) => ({ ...model, orphans: model.orphans.filter(o => o.id !== orphanId) }),
+    discardOrphan: (model, orphanId) => (model.orphans.some(o => o.id === orphanId)
+      ? { ...model, orphans: model.orphans.filter(o => o.id !== orphanId) }
+      : model),
     fillEmptyClues: (model) => fillEmptyClues(model, mapEntries),
   };
 }

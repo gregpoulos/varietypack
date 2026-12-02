@@ -30,14 +30,14 @@ export function GridBoard({ rows, cols, cellAt, caret, composing, textCaret, row
           onClick={onBlockClick ? () => onBlockClick(r, c) : undefined} />);
         continue;
       }
-      const cls = 'grid-cell' + (cell.shade !== undefined ? ` shade-${cell.shade}` : '') + (cell.active ? ' active' : '');
+      const cls = 'board-cell' + (cell.shade !== undefined ? ` shade-${cell.shade}` : '') + (cell.active ? ' active' : '');
       cells.push(<rect key={`${r},${c}`} class={cls} data-r={r} data-c={c} x={x} y={y} width={CELL} height={CELL}
         onClick={() => onCellClick(r, c)} />);
       const mid = cellCenter(r, c);
-      if (cell.circled) marks.push(<circle key={`o${r},${c}`} class="grid-circle" cx={fmt(mid.x)} cy={fmt(mid.y)} r={CELL / 2 - 5} />);
+      if (cell.circled) marks.push(<circle key={`o${r},${c}`} class="board-circle" cx={fmt(mid.x)} cy={fmt(mid.y)} r={CELL / 2 - 5} />);
       if (cell.content) {
         const size = cell.content.length >= 3 ? 8.5 : cell.content.length === 2 ? 12 : 19;
-        texts.push(<text key={`l${r},${c}`} class={'grid-letter' + (cell.over ? ' over' : '')} data-r={r} data-c={c} x={fmt(mid.x)} y={fmt(mid.y + 1)} font-size={size}>{cell.content.toUpperCase()}</text>);
+        texts.push(<text key={`l${r},${c}`} class={'board-letter' + (cell.over ? ' over' : '')} data-r={r} data-c={c} x={fmt(mid.x)} y={fmt(mid.y + 1)} font-size={size}>{cell.content.toUpperCase()}</text>);
       }
       if (cell.number !== undefined) {
         texts.push(<text key={`n${r},${c}`} class="grid-num" x={x + 3} y={y + 10}>{cell.number}</text>);
@@ -53,7 +53,7 @@ export function GridBoard({ rows, cols, cellAt, caret, composing, textCaret, row
   const here = cellAt(caret.r, caret.c);
   let bar = null;
   if (textCaret !== undefined && !here.block) {
-    // Letters are centerd, so the cursor sits (pos - n/2) letter-widths from the middle.
+    // Letters are centered, so the cursor sits (pos - n/2) letter-widths from the middle.
     const n = here.content.length;
     const size = n >= 3 ? 8.5 : n === 2 ? 12 : 19;
     const mid = cellCenter(caret.r, caret.c);
@@ -66,7 +66,7 @@ export function GridBoard({ rows, cols, cellAt, caret, composing, textCaret, row
       <g>{underlay}</g>
       <g>{marks}</g>
       <g>{texts}</g>
-      <rect class={'grid-caret' + (composing ? ' composing' : '') + (here.block ? ' on-block' : '')} x={at.x + 1.5} y={at.y + 1.5} width={CELL - 3} height={CELL - 3} />
+      <rect class={'board-caret' + (composing ? ' composing' : '') + (here.block ? ' on-block' : '')} x={at.x + 1.5} y={at.y + 1.5} width={CELL - 3} height={CELL - 3} />
       {bar}
       <g>{overlay}</g>
     </svg>

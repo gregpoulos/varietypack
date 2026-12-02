@@ -7,7 +7,7 @@ import {
   clueTextEl, flashWrong, htmlEl, onClueClick, renderByline, renderInstructions,
   scrollByKey, setupCellClicks, setupClueBar, setupCongratsDialog, setupControls,
   setupEmbedResize, setupKeydown, setupKeysOverlay, setupRebusButton, setupStorage,
-  setupMarkLayer, setupSwitchTip, storageKey, svgEl
+  setupMarkLayer, setupSwitchTip, setupToggle, storageKey, svgEl
 } from '../../../shared/engine-chrome.mjs';
 import { setupPhoneLayout } from '../../../shared/engine-phone.mjs';
 import {
@@ -142,9 +142,8 @@ function init() {
   }
 
   // Chevron geometry: a small stroke on the leading edge of the active cell,
-  // protruding toward the direction of travel. Split out of syncUI so the geometry
-  // math reads apart from the DOM/state sync it feeds into. `ac` is the active cell's
-  // layoutCells entry; `isInward` is `direction === 'inward'` at call time.
+  // protruding toward the direction of travel. `ac` is the active cell's layoutCells
+  // entry; `isInward` is `direction === 'inward'` at call time.
   function chevronPathD(ac, isInward) {
     const theta_e   = isInward ? ac.theta_end    : ac.theta_start;
     const r_inner_e = isInward ? ac.r_inner_end  : ac.r_inner_start;
@@ -163,9 +162,7 @@ function init() {
 
   function syncUI() {
     // Toggle buttons: mark the active segment
-    directionBtns.forEach(btn => {
-      btn.classList.toggle('active', btn.dataset.dir === direction);
-    });
+    directionToggle.sync(direction);
     // Composition also ends on any cursor move, which never touches the button.
     rebusBtn.sync();
 
@@ -248,7 +245,7 @@ function init() {
     saveKey, makeSavePayload({ cells, helpRecord, timer, composer }));
 
   // ── Build SVG ────────────────────────────────────────────────────────────
-  const svg = document.getElementById('spiral-svg');
+  const svg = document.getElementById('puzzle-svg');
 
   const { R_MAX } = geometry;
   const PAD = 18;
@@ -272,6 +269,9 @@ function init() {
   svg.append(cellsLayer, circlesLayer, flashLayer, markLayer, lettersLayer);
 
   const { band: BAND, numSize, letterSize, circleRadius } = sizesFor(geometry);
+  // The board's text sizes (shared/base.css), which scale with the puzzle's turns.
+  svg.style.setProperty('--letter-size', `${f(letterSize)}px`);
+  svg.style.setProperty('--num-size', `${f(numSize)}px`);
 
   const cellCenters       = {};
   const cellCircleCenters = {};
@@ -318,7 +318,7 @@ function init() {
     const [nx, ny] = numberPosition(cell);
     const numText = svgEl('text', {
       id: `cellnum-${n}`, class: 'cell-num',
-      x: f(nx), y: f(ny), 'font-size': f(numSize),
+      x: f(nx), y: f(ny),
     });
     numText.textContent = n;
     lettersLayer.appendChild(numText);
@@ -326,7 +326,7 @@ function init() {
     const [tx, ty] = cellCenters[n];
     const letterText = svgEl('text', {
       id: `letter-${n}`, class: 'cell-letter',
-      x: f(tx), y: f(ty), 'font-size': f(letterSize),
+      x: f(tx), y: f(ty),
     });
     lettersLayer.appendChild(letterText);
     letterTexts[n] = letterText;
@@ -344,15 +344,13 @@ function init() {
   // fill-in list (setupFillList).
   const fillItems = [];
 
-  // Builds one direction's <li class="clue-item"> list. Inward and outward differ only
-  // in which list/entries/cell-array they read and which direction they set on click —
-  // folded into one function parameterized by `dir` rather than two copy-pasted blocks.
+  // Builds one direction's <li class="clue-item"> list, setting that direction on click.
   function renderCluesFor(dir) {
     const { listId, entries, entryCells: entryCellsFor } = DIRS[dir];
     const list = document.getElementById(listId);
 
     entries.forEach((entry, i) => {
-      const li = htmlEl('li', { class: 'clue-item', 'data-direction': dir, 'data-entry-index': i },
+      const li = htmlEl('li', { class: 'clue-item clue-target', 'data-direction': dir, 'data-entry-index': i },
         htmlEl('span', { class: 'clue-num clue-range' }, cellRangeLabel(entryCellsFor[i]) + '.'),
         clueTextEl(entry.clue));
       onClueClick(li, () => { direction = dir; focusCell(entryCellsFor[i][0]); });
@@ -376,7 +374,6 @@ function init() {
 
   const clueBar = setupClueBar();
 
-  const directionBtns = Array.from(document.querySelectorAll('#direction-toggle .toggle-opt'));
   const doneWrong     = document.getElementById('done-wrong');
 
   const rebusBtn = setupRebusButton(document.getElementById('rebus-btn'), {
@@ -388,14 +385,11 @@ function init() {
 
   setupEmbedResize();
   const switchTip = setupSwitchTip('inward / outward', { isSolved: () => latch.solved });
-  directionBtns.forEach(btn => {
-    btn.addEventListener('click', () => {
-      const switched = btn.dataset.dir !== direction;
-      direction = btn.dataset.dir;
-      focusCell(activeCell);
-      if (switched) switchTip.atToggle(btn.parentElement);
-    });
-  });
+  const directionToggle = setupToggle(
+    document.getElementById('direction-toggle'),
+    [{ value: 'inward', label: 'Inward' }, { value: 'outward', label: 'Outward' }],
+    { onSelect: value => { direction = value; focusCell(activeCell); }, switchTip },
+  );
 
   const keysOverlay = setupKeysOverlay(
     [
@@ -543,7 +537,7 @@ function init() {
     helpMenu: controls.helpMenu,
     refocus,
     firstVisit: !hasSave(),
-    grid: document.getElementById('grid-wrap'),
+    grid: document.querySelector('.board-wrap'),
     lists: [document.querySelector('.clue-section-inward'), document.querySelector('.clue-section-outward')],
     clueBar,
     fillList: {

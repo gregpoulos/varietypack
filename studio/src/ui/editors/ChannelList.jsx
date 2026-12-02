@@ -15,7 +15,7 @@ export function ChannelList({ list, channel, renderRow }) {
   const count = all.length;
   return (
     <section class={`list ${cutName} ch${ch}`}>
-      <h3 class="chan-head">
+      <h3 class="chan-head legend">
         <span class={`led ch${ch}${all.some(r => r.active) ? ' lit' : ''}`} aria-hidden="true"></span>
         {channel && <span class="ch-tag">CH {channel}</span>}
         <span class="chan-name">{title}</span>

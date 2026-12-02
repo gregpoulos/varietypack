@@ -5,6 +5,7 @@
 const fs   = require('fs');
 const path = require('path');
 const { THEME_REGISTRY, VALID_THEMES, FONT_MODES } = require('./themeRegistry');
+const { stripCssComments } = require('./stripCssComments');
 
 const SHARED_DIR = path.join(__dirname, '..');
 
@@ -85,8 +86,10 @@ function composeThemeCss(templateDir, theme = 'broadsheet', fontMode, themeToken
     throw new Error(`Unknown font mode "${fontMode}". Must be "embed" or "link".`);
   }
   const fontCss = buildFontCss(theme, themeEntry, fontMode);
-  const shared = (rel) => fs.readFileSync(path.join(SHARED_DIR, rel), 'utf8');
-  const tool   = (rel) => fs.readFileSync(path.join(templateDir, rel), 'utf8');
+  // Every stylesheet goes in without its comments (stripCssComments).
+  const read   = (dir, rel) => stripCssComments(fs.readFileSync(path.join(dir, rel), 'utf8'));
+  const shared = (rel) => read(SHARED_DIR, rel);
+  const tool   = (rel) => read(templateDir, rel);
 
   return fontCss
     + `@layer ${LAYERS.join(', ')};\n`

@@ -14,6 +14,7 @@ function makeBtn() {
   };
   return {
     textContent: '',
+    dataset: {},
     disabled: false,
     addEventListener(type, fn) { listeners.push({ type, fn }); },
     click(e = {}) { fire('click', e); },

@@ -22,7 +22,7 @@ export function SnakeCharmerSizePreview({ values, setExtra }) {
     return (
       <>
         <p class="hint">Every shape needs an even number of cells per lap, from {field.min} to {field.max}.</p>
-        <label class="fld"><span>Shape</span><ShapeSelect id="size-shape" N={0} value="" disabled onChange={() => {}} /></label>
+        <label class="field"><span class="legend">Shape</span><ShapeSelect id="size-shape" N={0} value="" disabled onChange={() => {}} /></label>
       </>
     );
   }
@@ -30,9 +30,9 @@ export function SnakeCharmerSizePreview({ values, setExtra }) {
   return (
     <>
       <svg viewBox={`0 0 ${R.ring.svgWidth.toFixed(1)} ${R.ring.svgHeight.toFixed(1)}`} class="thumb" aria-hidden="true">
-        {Array.from({ length: N }, (_, k) => <path key={k} class="t-cell" d={R.renderer.cellPath(k)} />)}
+        {Array.from({ length: N }, (_, k) => <path key={k} class="thumb-cell" d={R.renderer.cellPath(k)} />)}
       </svg>
-      <label class="fld"><span>Shape</span>
+      <label class="field"><span class="legend">Shape</span>
         <ShapeSelect id="size-shape" N={N} value={effective} onChange={setChoice} />
       </label>
     </>

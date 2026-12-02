@@ -19,7 +19,7 @@ async function makeDraft(page, title) {
 // A new 40-cell Spiral with ABC typed (so unfinished), left on the open Export panel.
 async function unfinishedSpiralInExport(page) {
   await newPuzzle(page, 'spiral', { cells: 40 });
-  await page.locator('.sp-cell[data-index="0"]').click();
+  await page.locator('.board-cell[data-index="0"]').click();
   await page.locator('#board-input').focus();
   await page.keyboard.type('ABC');
   await openExport(page);
@@ -47,12 +47,12 @@ test('a long drafts list scrolls inside its panel, and the drafts note is a tool
   await openStudio(page);
   await expect(page.locator('tr.draft-item')).toHaveCount(16);
   const scrolls = (sel) => page.locator(sel).evaluate(el => el.scrollHeight > el.clientHeight + 1);
-  expect(await scrolls('.ts-scroll')).toBe(true);     // the panel scrolls ...
+  expect(await scrolls('.track-sheet-scroll')).toBe(true);     // the panel scrolls ...
   expect(await scrolls('#welcome')).toBe(false);      // ... and the page doesn't
   // The note is out of the way until the title is hovered or focused.
   const note = page.locator('#drafts-note');
   await expect(note).toBeHidden();
-  await page.locator('.ts-title').hover();
+  await page.locator('.track-sheet-title').hover();
   await expect(note).toBeVisible();
   await expect(note).toContainText('Drafts save as you work');
   // It floats above the panel, so it never covers the drafts themselves.
@@ -60,7 +60,7 @@ test('a long drafts list scrolls inside its panel, and the drafts note is a tool
   expect(tip.y + tip.height).toBeLessThanOrEqual(sheet.y + 1);
   await page.mouse.move(2, 2);
   await expect(note).toBeHidden();
-  await page.locator('.ts-title').focus();
+  await page.locator('.track-sheet-title').focus();
   await expect(note).toBeVisible();
 });
 
@@ -182,7 +182,7 @@ test('an unfinished puzzle saves a draft that reopens', async ({ page }) => {
   await page.setInputFiles('#open-input', file);
   await expect(page.locator('#board')).toBeVisible();
   for (const [i, ch] of ['A', 'B', 'C'].entries()) {
-    await expect(page.locator(`.sp-ltr[data-index="${i}"]`)).toHaveText(ch);
+    await expect(page.locator(`.board-letter[data-index="${i}"]`)).toHaveText(ch);
   }
 });
 
@@ -194,12 +194,12 @@ test('opening a draft file does not overwrite the draft it was saved from', asyn
   await page.locator('#export-close').click();
   await page.locator('#board-input').focus();
   await page.keyboard.type('D');
-  await expect(page.locator('.sp-ltr[data-index="3"]')).toHaveText('D');
+  await expect(page.locator('.board-letter[data-index="3"]')).toHaveText('D');
   await page.locator('#btn-home').click();
   await expect(page.locator('.draft-item')).toHaveCount(1);
   await page.setInputFiles('#open-input', saved);
-  await expect(page.locator('.sp-ltr[data-index="2"]')).toHaveText('C');
-  await expect(page.locator('.sp-ltr[data-index="3"]')).toHaveCount(0);
+  await expect(page.locator('.board-letter[data-index="2"]')).toHaveText('C');
+  await expect(page.locator('.board-letter[data-index="3"]')).toHaveCount(0);
   await page.locator('#btn-home').click();
   await expect(page.locator('.draft-item')).toHaveCount(2);
 });

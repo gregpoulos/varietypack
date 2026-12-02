@@ -7,7 +7,7 @@ import {
   clueTextEl, flashWrong, htmlEl, onClueClick, renderByline, renderInstructions,
   scrollByKey, scrollIntoViewBelow, setupCellClicks, setupCongratsDialog,
   setupControls, setupEmbedResize, setupKeydown, setupKeysOverlay, setupRebusButton,
-  setClueHtml, setupMarkLayer, setupStorage, setupSwitchTip, storageKey, svgEl
+  setClueHtml, setupMarkLayer, setupStorage, setupSwitchTip, setupToggle, storageKey, svgEl
 } from '../../../shared/engine-chrome.mjs';
 import { setupPhoneLayout, stepIndex } from '../../../shared/engine-phone.mjs';
 import {
@@ -189,9 +189,7 @@ function init() {
     crossMode.groups[crossMode.index()].classList.add('secondary-entry');
 
     // Toggle buttons: mark the active segment
-    modeBtns.forEach(btn => {
-      btn.classList.toggle('active', btn.dataset.mode === mode);
-    });
+    modeToggle.sync(mode);
 
     // Phone clue navigator: back to the first clue whenever the row or band changes.
     const group = `${mode}:${activeMode.index()}`;
@@ -246,14 +244,14 @@ function init() {
 
   // Layer groups, painted bottom to top in the order svg.append lists them.
   // flashLayer holds wrong-guess flash overlays (see flashWrong) above the cells.
-  const cellsLayer   = svgEl('g', { id: 'cells-layer' });
-  const circlesLayer = svgEl('g', { id: 'circles-layer' });
-  const flashLayer   = svgEl('g', { id: 'flash-layer' });
+  const cellsLayer   = svgEl('g');
+  const circlesLayer = svgEl('g');
+  const flashLayer   = svgEl('g');
   // Drawn by the cell store whenever a mark changes (setupMarkLayer).
   const markLayer    = svgEl('g', { class: 'mark-layer' });
   const markShapes   = setupMarkLayer(markLayer, n => cellRects[n]);
-  const lettersLayer = svgEl('g', { id: 'letters-layer' });
-  const labelsLayer  = svgEl('g', { id: 'labels-layer' });
+  const lettersLayer = svgEl('g');
+  const labelsLayer  = svgEl('g');
   svg.append(cellsLayer, circlesLayer, flashLayer, markLayer, lettersLayer, labelsLayer);
   // After the groups, so it paints over the neighbor cell it points into.
   const chevronEl = svgEl('path', { id: 'direction-chevron' });
@@ -265,9 +263,9 @@ function init() {
 
     if (n === CENTER_N) {
       const rect = svgEl('rect', {
-        id: 'cell-center', x, y,
+        x, y,
         width: CELL_SIZE, height: CELL_SIZE,
-        class: 'cell-center',
+        class: 'cell-block',
       });
       cellsLayer.appendChild(rect);
       continue;
@@ -299,7 +297,7 @@ function init() {
     const r = rowOf(n), c = colOf(n);
     const x = (c-1) * CELL_SIZE + 2;
     const y = (r-1) * CELL_SIZE + 9;
-    const label = svgEl('text', { x, y, 'font-size': '8', class: 'band-label' });
+    const label = svgEl('text', { x, y, class: 'band-label' });
     label.textContent = BAND_LETTERS[k];
     labelsLayer.appendChild(label);
   }
@@ -349,7 +347,7 @@ function init() {
   // when the user clicks anywhere in the group, navigating to that row/band.
   function buildClues(groups, listEl, itemStore, parentLabel, onGroupClick) {
     groups.forEach((group, gi) => {
-      const groupLi = htmlEl('li', { class: 'clue-group' },
+      const groupLi = htmlEl('li', { class: 'clue-group clue-target' },
         htmlEl('ul', {}, ...group.entries.map((entry, i) =>
           htmlEl('li', { class: 'clue-item' },
             htmlEl('span', { class: 'clue-num clue-label' },
@@ -405,7 +403,6 @@ function init() {
   const hiddenInput = document.getElementById('hidden-input');
   const refocus = () => hiddenInput.focus({ preventScroll: true });
 
-  const modeBtns   = Array.from(document.querySelectorAll('#mode-toggle .toggle-opt'));
   const doneWrong  = document.getElementById('done-wrong');
   const puzzleCenter = document.querySelector('.puzzle-center'); // the sticky grid box
 
@@ -418,14 +415,11 @@ function init() {
 
   setupEmbedResize();
   const switchTip = setupSwitchTip('rows / bands', { isSolved: () => latch.solved });
-  document.getElementById('mode-toggle').addEventListener('click', e => {
-    const btn = e.target.closest('.toggle-opt');
-    if (!btn) return;
-    const switched = btn.dataset.mode !== mode;
-    mode = btn.dataset.mode;
-    focusCell(activeCell);
-    if (switched) switchTip.atToggle(e.currentTarget);
-  });
+  const modeToggle = setupToggle(
+    document.getElementById('mode-toggle'),
+    [{ value: 'row', label: 'Row' }, { value: 'band', label: 'Band' }],
+    { onSelect: value => { mode = value; focusCell(activeCell); }, switchTip },
+  );
 
   const keysOverlay = setupKeysOverlay(
     [
@@ -575,7 +569,7 @@ function init() {
     refocus,
     helpMenu: controls.helpMenu,
     firstVisit: !hasSave(),
-    grid: document.getElementById('grid-wrap'),
+    grid: document.querySelector('.board-wrap'),
     lists: [document.querySelector('.clue-section-rows'), document.querySelector('.clue-section-bands')],
     clueBar: clueNav,
     ownSteps: true,

@@ -42,7 +42,7 @@ const THEME_TOKENS = [
   'color-secondary-entry', 'clue-radius',
   'color-secondary-active', 'color-secondary-active-stroke', 'color-checked-text',
   'color-revealed-flag', 'color-wrong-slash', 'clue-filled-decoration',
-  'clue-filled-opacity', 'color-circle', 'color-curl', 'color-cell-center',
+  'clue-filled-opacity', 'color-circle', 'color-curl', 'color-block',
   'color-instructions', 'instructions-size', 'color-overlay', 'color-edge-shadow',
   'color-congrats-bg',
   'color-congrats-border', 'color-congrats-text', 'card-radius', 'color-wrong-bg',

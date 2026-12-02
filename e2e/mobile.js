@@ -74,26 +74,31 @@ function buildClueVariant(fixture, text, name, tmpDir) {
   return buildWithClues(fixture.yamlPath, n => `${text} (${n})`, name, tmpDir);
 }
 
-// Visible buttons and grid cells whose center is on screen but not the topmost element
-// there — i.e. a tap at that point would land on something else. Off-screen centers are
-// skipped, so this is blind to a control pushed off the edge by horizontal overflow
-// (Chromium widens the layout viewport to fit it) — that case is the no-hscroll check's
-// to catch.
-function obstructed(page) {
-  return page.evaluate(() => {
+// The elements `sel` matches that a tap at their center would miss: something else is on
+// top there, or the center is off screen. Each is { el, hit }, the element's id (or its
+// text) and what the tap would land on instead (null off screen). With `onScreen`, hidden
+// elements and off-screen centers are skipped. A `sel` that matches nothing is itself a
+// miss, so a renamed or missing element can't pass for one on top.
+function missedCenters(page, sel, { onScreen = false } = {}) {
+  return page.locator(sel).evaluateAll((els, [sel, onScreen]) => {
+    if (!els.length) return [{ el: sel, hit: 'no match' }];
     const de = document.documentElement;
-    return [...document.querySelectorAll('button, .cell')]
-      .filter(el => el.checkVisibility())
-      .flatMap(el => {
-        const r = el.getBoundingClientRect();
-        const x = r.left + r.width / 2, y = r.top + r.height / 2;
-        if (x < 0 || y < 0 || x >= de.clientWidth || y >= de.clientHeight) return [];
-        const hit = document.elementFromPoint(x, y);
-        if (hit === el || el.contains(hit)) return [];
-        return [{ el: el.id || el.textContent.trim().slice(0, 20), coveredBy: hit && (hit.id || hit.tagName) }];
-      });
-  });
+    return els.flatMap(el => {
+      const r = el.getBoundingClientRect();
+      const x = r.left + r.width / 2, y = r.top + r.height / 2;
+      const shown = el.checkVisibility() && x >= 0 && y >= 0 && x < de.clientWidth && y < de.clientHeight;
+      if (onScreen && !shown) return [];
+      const hit = document.elementFromPoint(x, y);
+      if (hit && el.contains(hit)) return [];
+      return [{ el: el.id || el.textContent.trim().slice(0, 20), hit: hit && (hit.id || hit.getAttribute('class') || hit.tagName) }];
+    });
+  }, [sel, onScreen]);
 }
+
+// Visible buttons and grid cells whose center is on screen but under something else. It
+// is blind to a control pushed off the edge by horizontal overflow (Chromium widens the
+// layout viewport to fit it); that case is the no-hscroll check's to catch.
+const obstructed = page => missedCenters(page, 'button, .cell', { onScreen: true });
 
 // Landscape viewports. 658×320 is the shortest and narrowest landscape phone among
 // Playwright's descriptors (Galaxy S9+); `device` is the landscape size of the phone a
@@ -112,5 +117,5 @@ const BAR_TEXT = tool => (tool === 'marching-bands' ? '.nav-text' : '#active-clu
 
 module.exports = {
   PHONES, FIXTURES, TOOL_FIXTURES, LONG_CLUE, buildFixtures, buildClueVariant, dismissIntro, scrollFlush,
-  obstructed, LANDSCAPE, TABLET_LANDSCAPE, MUDDLED_CW, BAR_TEXT,
+  missedCenters, obstructed, LANDSCAPE, TABLET_LANDSCAPE, MUDDLED_CW, BAR_TEXT,
 };

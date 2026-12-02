@@ -81,3 +81,21 @@ test('injectTemplate: a placeholder inside an inserted value is left as written'
   assert.ok(result.includes('<title>My {{CSS}} puzzle</title>'));
   assert.ok(result.includes('<style>/* {{JS}} */</style>'));
 });
+
+// board and clueBar are fragments written at column 0; each takes the indent of the line
+// its placeholder stands on, and an empty one takes the line away.
+const SHELL = '<body class="{{BODY_CLASS}}">\n  {{CLUE_BAR}}\n  <main>\n    {{BOARD}}\n  </main>\n';
+
+test('injectTemplate: a fragment is indented to its slot, blank lines left empty', () => {
+  const result = injectTemplate(SHELL, {
+    title: 'T', css: '', js: '', puzzleData: {}, bodyClass: 'a b',
+    clueBar: '<div>\n  <i></i>\n</div>\n', board: '<p></p>\n\n<p></p>\n',
+  });
+  assert.equal(result,
+    '<body class="a b">\n  <div>\n    <i></i>\n  </div>\n  <main>\n    <p></p>\n\n    <p></p>\n  </main>\n');
+});
+
+test('injectTemplate: an empty fragment removes its placeholder line', () => {
+  const result = injectTemplate(SHELL, { title: 'T', css: '', js: '', puzzleData: {}, board: '<p></p>\n' });
+  assert.equal(result, '<body class="">\n  <main>\n    <p></p>\n  </main>\n');
+});

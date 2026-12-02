@@ -1,9 +1,6 @@
 /* Broadsheet theme — newspaper palette. Overrides theme-base defaults. */
 :root {
   --theme-font-body:    Georgia, 'Times New Roman', serif;
-  --theme-font-display: Georgia, 'Times New Roman', serif;
-  --theme-font-button:  Georgia, 'Times New Roman', serif;
-  --theme-font-cell:    Georgia, 'Times New Roman', serif;
 
   --theme-color-header-rule: #222222;
   --theme-title-tracking:    0.08em;

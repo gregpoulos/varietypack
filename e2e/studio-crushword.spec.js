@@ -1,8 +1,8 @@
 'use strict';
 
-// What only the Crushword editor does. What every editor does is in studio.spec.js, as
-// one test per kind. Its keyboard rules are pure functions (model/crushwordEditing.js)
-// with unit tests, so these cover the editor's wiring of them, not each rule again.
+// What only the Crushword editor does (docs/TESTING.md → "The studio's tests"). Its
+// keyboard rules are pure functions with unit tests (model/crushwordEditing.js), so
+// these cover its wiring of them (docs/TESTING.md → "One home per behavior").
 const geometry = require('../studio/src/ui/editors/gridGeometry');
 const {
   test, expect, openExample, openSizePrompt, newPuzzle, showPhase, typeBoard: type,
@@ -11,12 +11,12 @@ const {
 
 // Cells are (row, column), 1-based.
 const newGrid = (page, rows = 5, cols = 5) => newPuzzle(page, 'crushword', { rows, cols });
-const cell = (page, r, c) => page.locator(`rect.grid-cell[data-r="${r - 1}"][data-c="${c - 1}"]`);
+const cell = (page, r, c) => page.locator(`rect.board-cell[data-r="${r - 1}"][data-c="${c - 1}"]`);
 const block = (page, r, c) => page.locator(`rect.grid-block[data-r="${r - 1}"][data-c="${c - 1}"]`);
-const letter = (page, r, c) => page.locator(`text.grid-letter[data-r="${r - 1}"][data-c="${c - 1}"]`);
+const letter = (page, r, c) => page.locator(`text.board-letter[data-r="${r - 1}"][data-c="${c - 1}"]`);
 // The caret's position, read from where the caret outline sits (GridBoard insets it 1.5).
 async function caretAt(page) {
-  const box = await page.locator('rect.grid-caret').evaluate(el => ({ x: +el.getAttribute('x'), y: +el.getAttribute('y') }));
+  const box = await page.locator('rect.board-caret').evaluate(el => ({ x: +el.getAttribute('x'), y: +el.getAttribute('y') }));
   return { r: Math.round((box.y - 1.5 - geometry.PAD) / geometry.CELL) + 1, c: Math.round((box.x - 1.5 - geometry.GUTTER) / geometry.CELL) + 1 };
 }
 
@@ -30,7 +30,7 @@ test('the size prompt previews an empty grid', async ({ page }) => {
   await page.locator('#new-size-cols').fill('17');
   await expect(page.locator('#size-preview svg rect')).toHaveCount(153);
   await page.locator('#new-size-create').click();
-  await expect(page.locator('rect.grid-cell')).toHaveCount(153);
+  await expect(page.locator('rect.board-cell')).toHaveCount(153);
   await expect(page.locator('text.grid-num')).toHaveCount(17 + 8);          // across row 1 and down column 1 share (1,1)
 });
 
@@ -163,12 +163,12 @@ test('resize says what it sets aside, and moves the lost clues to the tray', asy
   await expect(page.locator('#resize-summary')).toContainText('11 clues lose their entry and move to Unattached clues.');
   await page.locator('#puzzle-settings #btn-resize').click();    // a second press closes the form
   await expect(page.locator('#resize-form')).toHaveCount(0);
-  await expect(page.locator('rect.grid-cell, rect.grid-block')).toHaveCount(9 * 17);
+  await expect(page.locator('rect.board-cell, rect.grid-block')).toHaveCount(9 * 17);
   await openGrid(page);
   await page.locator('#puzzle-settings #btn-resize').click();
   await page.locator('#resize-rows').fill('7');
   await page.locator('#resize-apply').click();
-  await expect(page.locator('rect.grid-cell, rect.grid-block')).toHaveCount(7 * 17);
+  await expect(page.locator('rect.board-cell, rect.grid-block')).toHaveCount(7 * 17);
   await showPhase(page, 'clues');
   await expect(page.locator('#orphan-tray .orphan')).toHaveCount(11);
 });

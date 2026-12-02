@@ -15,7 +15,7 @@ const { test, expect } = require('@playwright/test');
 const path = require('path');
 const os   = require('os');
 const fs   = require('fs');
-const { FIXTURES, buildFixtures, dismissIntro, scrollFlush, obstructed } = require('./mobile');
+const { FIXTURES, buildFixtures, dismissIntro, scrollFlush, missedCenters, obstructed } = require('./mobile');
 
 const MIN_TAP = 44; // px — Apple HIG minimum touch target
 const EPS = 1;      // px of slack for sub-pixel layout rounding in viewport bounds
@@ -82,7 +82,7 @@ for (const fx of FIXTURES) {
     // oversized grid without making the page scrollable.
     test('the puzzle grid fits within the solving stage', async ({ page }) => {
       await load(page, fx);
-      const svg = await page.locator('#puzzle-svg, #ring-svg, #spiral-svg').boundingBox();
+      const svg = await page.locator('#puzzle-svg').boundingBox();
       const stage = await page.locator('#solve-stage').boundingBox();
       expect(svg.x).toBeGreaterThanOrEqual(stage.x - EPS);
       expect(svg.y).toBeGreaterThanOrEqual(stage.y - EPS);
@@ -140,12 +140,7 @@ for (const fx of FIXTURES) {
         expect(box.y + box.height, `${sel} bottom`).toBeLessThanOrEqual(vp.height + EPS);
         expect(box.x, `${sel} left`).toBeGreaterThanOrEqual(-EPS);
         expect(box.x + box.width, `${sel} right`).toBeLessThanOrEqual(vp.width + EPS);
-        const covered = await page.locator(sel).evaluate(el => {
-          const r = el.getBoundingClientRect();
-          const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-          return hit && !el.contains(hit) ? (hit.id || hit.className || hit.tagName) : null;
-        });
-        expect(covered, `${sel} covered`).toBeNull();
+        expect(await missedCenters(page, sel), `${sel} covered`).toEqual([]);
       }
     });
   });

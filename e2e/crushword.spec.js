@@ -2,9 +2,9 @@
 
 // Browser-engine behavior specific to Crushword: the window-high desktop layout (a pane
 // per clue list, the crossings panel, the stacked fallback and the switch between them),
-// direction auto-flip, and typing inside multi-letter cells, where every cell composes as
-// it is typed (docs/CROSS_TOOL_SPEC.md → "Crushword — explicit-commit typing"). What
-// Crushword shares with the other engines is in e2e/shared.spec.js.
+// direction auto-flip, and its typing (docs/CROSS_TOOL_SPEC.md → "Crushword —
+// explicit-commit typing"). What Crushword shares with the other engines is in
+// e2e/shared.spec.js.
 
 const { test, expect } = require('@playwright/test');
 const path = require('path');
@@ -13,8 +13,8 @@ const fs   = require('fs');
 const { buildPuzzleFile } = require('../test/helpers');
 const { startServer } = require('./studio-server');
 const {
-  answers, buildPuzzle, cellIdAt, clickHelpRow, fillBoard, fillCell, findCrushwordCell, recordCompletions,
-  stubExampleCom, writeFrameHost,
+  answers, buildPuzzle, cellIdAt, clickHelpRow, crushwordEntries, fillBoard, fillCell, findCrushwordCell,
+  recordCompletions, stubExampleCom, writeFrameHost,
 } = require('./helpers');
 
 const FIX = path.join(__dirname, '..', 'crushword', 'test', 'fixtures');
@@ -39,6 +39,8 @@ async function ready(page) {
   await expect(page.locator('#puzzle-svg .cell').first()).toBeVisible();
   await page.evaluate(() => document.getElementById('hidden-input').focus());
 }
+
+const fontSize = (page, selector) => page.locator(selector).evaluate(el => getComputedStyle(el).fontSize);
 
 // The board's open cells in reading order, each { id, answer }.
 const openCells = async page => (await answers(page))
@@ -71,6 +73,7 @@ test('instructions render their markdown, and links take the theme\'s link color
   await page.goto('file://' + out);
   await ready(page);
 
+  // The instructions' markdown renders.
   await expect(page.locator('#instructions p')).toHaveCount(2);
   await expect(page.locator('#instructions p strong')).toHaveText('Enjoy!');
   // An overridden token, since the default is the color a browser gives a link anyway.
@@ -251,10 +254,9 @@ test('typing multiple letters into a cell holds the cursor and fills it, with no
   await page.locator('#hidden-input').fill('H');
   await expect(page.locator('#letter-2')).toHaveText('TH');
   await expect(page.locator('#cell-2')).toHaveClass(/active-cell/);
-  // Two letters fit at full size. Checked via the COMPUTED transform: an empty
-  // inline value would fall through to .len-2's scale (see fitLetterToCell).
-  const computed = await page.locator('#letter-2').evaluate(el => getComputedStyle(el).transform);
-  expect(computed).toBe('none');
+  // Two letters fit at full size, an empty cell's. Checked via the COMPUTED size: an
+  // empty inline value would fall through to .len-2's (see fitLetterToCell).
+  expect(await fontSize(page, '#letter-2')).toBe(await fontSize(page, '#letter-1'));
 });
 
 test('the composing cell has no dashed outline in Crushword, unlike the other tools', async ({ page }) => {
@@ -619,12 +621,11 @@ test('a three-letter rebus cell renders with the len-3 class', async ({ page }) 
   for (const ch of ['I', 'N', 'G']) await page.locator('#hidden-input').fill(ch);
   await expect(page.locator('#letter-14')).toHaveText('ING');
   await expect(page.locator('#letter-14')).toHaveClass(/len-3/);
-  // The len-3 class still applies (semantic marker, kept for this exact
-  // assertion), but its shared fixed transform:scale(0.45) must be
-  // overridden — checked via computed style, since an empty inline value
-  // would silently leave the class's scale in effect (see fitLetterToCell).
-  const computed = await page.locator('#letter-14').evaluate(el => getComputedStyle(el).transform);
-  expect(computed).toBe('none');
+  // The len-3 class still applies (semantic marker, kept for this exact assertion), but
+  // its shared fixed size must be overridden: ING fits this puzzle's wide cell at full
+  // size, an empty cell's. Checked via computed style, since an empty inline value would
+  // silently leave the class's size in effect (see fitLetterToCell).
+  expect(await fontSize(page, '#letter-14')).toBe(await fontSize(page, '#letter-1'));
 });
 
 test('a cell auto-advances once it reaches the puzzle\'s maxCellLetters, keeping everything typed', async ({ page }) => {
@@ -730,11 +731,10 @@ test('the menu button does not overlap the grid on a narrow viewport', async ({ 
 });
 
 // ---- Help on a composing cell ---------------------------------------------------------
-// Every cell composes as it is typed, so Check and Reveal meet a composing cell on nearly
-// every use, which the other tools see only mid-rebus.
+// With explicit-commit typing, Check and Reveal meet a composing cell on nearly every
+// use, which the other tools see only mid-rebus.
 
-// A composing cell is not filled (composer.isCellFilled), so a clue gains .filled only
-// when its last cell commits (docs/CROSS_TOOL_SPEC.md → "Filled clues").
+// docs/CROSS_TOOL_SPEC.md → "Filled clues"; composer.isCellFilled holds the rule.
 test('a clue gains .filled when its last cell commits, not while that cell is still being typed', async ({ page }) => {
   await page.goto('file://' + htmlPath);
   await ready(page);
@@ -754,8 +754,7 @@ test('a clue gains .filled when its last cell commits, not while that cell is st
   await expect(page.locator('.clue-item.filled')).toHaveCount(total);
 });
 
-// Reveal ends the composition without committing the half-typed prefix (revealCells), so
-// the cell is never correct and composing at once.
+// The order revealCells fixes, on a half-typed prefix.
 test('Reveal cell on a half-typed cell ends the composition and leaves it correct', async ({ page }) => {
   await page.goto('file://' + htmlPath);
   await ready(page);
@@ -799,8 +798,8 @@ test('revealing the last cell while it is half-typed completes the puzzle once',
   await expect(page.locator('#congrats-dialog')).toBeVisible();
 });
 
-// Check commits a composing cell first, as Check cell does; Reveal ends the composition
-// without committing, as Reveal cell does.
+// The clue rows meet a composing cell as the cell rows do (makeHelpActions' beforeCheck,
+// and revealCells).
 test('Check clue is available with only a half-typed cell, and commits it first', async ({ page }) => {
   await page.goto('file://' + htmlPath);
   await ready(page);
@@ -832,15 +831,11 @@ test('Reveal clue on a clue holding a half-typed cell leaves none composing', as
 });
 
 // ---- Locked cells ---------------------------------------------------------------------
-// docs/CROSS_TOOL_SPEC.md → "Locked cells". Crushword types at a cursor inside the cell
-// and advances only at maxCellLetters, so a locked cell needs rules of its own to keep
-// the cursor moving; what every engine does with one is in e2e/shared.spec.js.
+// docs/CROSS_TOOL_SPEC.md → "Locked cells", which gives Crushword rules of its own; what
+// every engine does with a locked cell is in e2e/shared.spec.js.
 
 const activeId = page => page.locator('#puzzle-svg .cell.active-cell').getAttribute('id');
 
-// Typing over a plain committed cell edits it: the cursor sits after the cell's content,
-// so it reads old + new and is composing again. A cell Check cell marked or Reveal cell
-// filled is locked instead: the letter is dropped.
 test('typing edits a committed cell and leaves a checked or revealed one alone', async ({ page }) => {
   await page.goto('file://' + htmlPath);
   await ready(page);
@@ -1028,20 +1023,11 @@ test('each clue pane keeps its own clue in view', async ({ page }) => {
 
 test('the Down pane follows the crossing clue of an Across cell far down the board', async ({ page }) => {
   await load(page, { width: 1280, height: 560 });
-  // The cell with both entries whose Down entry starts last in the grid, so its Down clue
-  // is deep in the list.
-  const id = await page.evaluate(() => {
-    const g = window.PUZZLE_DATA.grid, cols = g[0].length;
-    const open = (r, c) => g[r] !== undefined && g[r][c] === '.';
-    let best = null;
-    for (let r = 0; r < g.length; r++) for (let c = 0; c < cols; c++) {
-      if (!open(r, c) || !(open(r, c - 1) || open(r, c + 1)) || !(open(r - 1, c) || open(r + 1, c))) continue;
-      let top = r;
-      while (open(top - 1, c)) top--;
-      if (!best || top * cols + c > best.at) best = { at: top * cols + c, id: 'cell-' + (r * cols + c + 1) };
-    }
-    return best.id;
-  });
+  // A cell with both entries in the last Down entry that has one, so its Down clue is
+  // deep in the list.
+  const { across, down } = await crushwordEntries(page);
+  const crossedIn = num => down.cellsOf[num].find(n => across.at[n]);
+  const id = 'cell-' + crossedIn(down.order.findLast(crossedIn));
   expect(await page.locator('#down-clues').evaluate(el => el.scrollTop)).toBe(0);
   await page.locator('#' + id).click();
   await expect(page.locator('#down-clues .secondary-entry, #down-clues .active-clue')).toHaveCount(1);
@@ -1257,21 +1243,10 @@ test('clicking a panel row lands like clicking its clue', async ({ page }) => {
 test('a filled crossing looks filled', async ({ page }) => {
   await load(page, FILL);
   const letters = await answers(page);
-  // The first crossing's whole Down entry, from the grid: the column's run through the
-  // cell the first crossing row stands for.
-  const { num, ids } = await page.evaluate(() => {
-    const cols = window.PUZZLE_DATA.grid[0].length;
-    const entry = [...document.querySelectorAll('.cell.active-entry, .cell.active-cell')]
-      .map(el => Number(el.id.slice(5))).sort((a, b) => a - b);
-    const rows = [...document.querySelectorAll('#crossings .cx-row')];
-    const at = rows.findIndex(r => r.dataset.num !== undefined);
-    let id = entry[at];
-    while (document.getElementById('cell-' + (id - cols))) id -= cols;
-    const out = [];
-    for (; document.getElementById('cell-' + id); id += cols) out.push(id);
-    return { num: rows[at].dataset.num, ids: out };
-  });
-  for (const n of ids) await fillCell(page, 'cell-' + n, letters[n - 1]);
+  // The first Down entry to cross the first Across entry, whose clue is clicked below.
+  const { across, down } = await crushwordEntries(page);
+  const { num } = down.at[across.cellsOf[across.order[0]].find(n => down.at[n])];
+  for (const n of down.cellsOf[num]) await fillCell(page, 'cell-' + n, letters[n - 1]);
   await page.locator('#across-clues .clue-item').first().click();
   await expect(page.locator(`#crossings .cx-row.filled[data-num="${num}"]`)).toHaveCount(1);
 });
@@ -1327,16 +1302,10 @@ test('a link in a panel clue opens it without jumping', async ({ page, context }
 
 test('the cursor\'s row stays visible in a long entry', async ({ page }) => {
   await load(page, { width: 1280, height: 560 });
-  // The longest Across entry, from the grid.
-  const start = await page.evaluate(() => {
-    const g = window.PUZZLE_DATA.grid, cols = g[0].length;
-    let best = null;
-    g.forEach((row, r) => { for (const m of row.matchAll(/\.+/g)) {
-      if (!best || m[0].length > best.len) best = { len: m[0].length, id: r * cols + m.index + 1 };
-    } });
-    return best;
-  });
-  await page.locator('#cell-' + start.id).click();
+  // The longest Across entry (the first, if several tie).
+  const { across } = await crushwordEntries(page);
+  const longest = across.order.map(n => across.cellsOf[n]).reduce((a, b) => (b.length > a.length ? b : a));
+  await page.locator('#cell-' + longest[0]).click();
   const overflow = await page.locator('#crossings .cx-rows').evaluate(el => [el.scrollHeight, el.clientHeight]);
   expect(overflow[0], 'the rows must overflow or this checks nothing').toBeGreaterThan(overflow[1]);
   const visible = () => page.evaluate(() => {
@@ -1346,7 +1315,7 @@ test('the cursor\'s row stays visible in a long entry', async ({ page }) => {
     const box = document.getElementById('crossings').getBoundingClientRect();
     return cur.top >= rows.top - 1 && cur.bottom <= rows.bottom + 1 && head.top >= box.top - 1;
   });
-  for (let i = 0; i < start.len; i++) {
+  for (let i = 0; i < longest.length; i++) {
     await expect.poll(visible, { message: 'cell ' + i }).toBe(true);
     await page.keyboard.press('ArrowRight');
   }

@@ -56,16 +56,16 @@ export function CrushwordSettings({ model, dispatch }) {
   return (
     <div class="size-settings">
       <div class="set-row">
-        <span>Grid size</span><output class="readout" id="grid-size">{rows} × {cols}</output>
+        <span class="legend">Grid size</span><output class="readout" id="grid-size">{rows} × {cols}</output>
         <button type="button" id="btn-resize" class="btn" aria-expanded={open} onClick={open ? () => setOpen(false) : openForm}>Change size…</button>
       </div>
       {open && (
         <form id="resize-form" class="size-form" noValidate onSubmit={e => e.preventDefault()}>
           <div class="size-fields">
-            <label class="fld"><span>Rows</span>
+            <label class="field"><span class="legend">Rows</span>
               <input type="number" id="resize-rows" value={rowsText} min={rowsField.min} max={rowsField.max} step="1" inputMode="numeric"
                 onInput={e => setRowsText(e.currentTarget.value)} /></label>
-            <label class="fld"><span>Columns</span>
+            <label class="field"><span class="legend">Columns</span>
               <input type="number" id="resize-cols" value={colsText} min={colsField.min} max={colsField.max} step="1" inputMode="numeric"
                 onInput={e => setColsText(e.currentTarget.value)} /></label>
             <button type="button" id="resize-apply" class="btn dark" disabled={!valid || unchanged}

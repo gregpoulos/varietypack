@@ -399,15 +399,20 @@ test.describe('[crushword] grid zoom', () => {
   });
 
   test('a hand pan stays until the cursor moves or a letter is typed', async ({ page }) => {
+    // Pan the active cell out of view.
     await pinch(page, '.active-cell', 50, 150);
     await settle(page);
     await drag(page, { fx: 0.5, fy: 0.5 }, [0, 0], [250, 0]);
     await settle(page);
     expect(await inside(page, '.active-cell')).toBe(false);
     const panned = await viewBoxAttr(page);
+
+    // Opening and closing the menu leaves the pan alone.
     await page.locator('#menu-btn').tap();
     await page.locator('#menu-btn').tap();
     expect(await viewBoxAttr(page)).toBe(panned);
+
+    // A typed letter brings the cursor back into view.
     await page.locator('#drawn-kb [data-char="A"]').tap();
     expect(await inside(page, '.active-cell')).toBe(true);
   });

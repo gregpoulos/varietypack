@@ -88,7 +88,7 @@ export function ExportPanel({ state, dispatch, title }) {
         <button type="button" id="export-close" class="btn" onClick={() => ref.current.close()}>Close</button>
       </div>
       <fieldset id="export-file" class="engraved">
-        <legend>File</legend>
+        <legend class="legend">File</legend>
         <div class="form">
           <label class="legend" for="export-theme">Theme</label>
           <div>
@@ -129,8 +129,8 @@ export function ExportPanel({ state, dispatch, title }) {
         </div>
       </fieldset>
       <fieldset id="export-download" class="engraved">
-        <legend>Download</legend>
-        <div class="dl">
+        <legend class="legend">Download</legend>
+        <div class="download-group">
           <button type="button" id="export-page" class="btn red" disabled={!valid}
             onClick={() => onDownload('page')}>Download web page</button>
           <p id="export-page-note">

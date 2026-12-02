@@ -83,7 +83,7 @@
   /* Decorations */
   --theme-color-circle:      #cccccc;
   --theme-color-curl:        #aaaaaa;
-  --theme-color-cell-center: #222222;
+  --theme-color-block: #222222;
 
   /* Instructions */
   --theme-color-instructions: var(--theme-color-muted);

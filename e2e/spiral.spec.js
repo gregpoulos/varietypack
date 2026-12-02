@@ -9,6 +9,9 @@ const path = require('path');
 const os   = require('os');
 const fs   = require('fs');
 const { buildPuzzleFile } = require('../test/helpers');
+const { buildVariant } = require('./helpers');
+const { geometryFor, sizesFor } = require('../spiral/src/layout.mjs');
+const { VALID_THEMES } = require('../shared/build/themeRegistry');
 
 const FIX = path.join(__dirname, '..', 'spiral', 'test', 'fixtures');
 
@@ -67,23 +70,22 @@ test('Tab cycles entries within a direction (wrapping, Shift+Tab reverses) and n
   expect(await activeClue(page)).toEqual({ dir: 'outward', idx: (before.idx + 1) % outwardCount });
 });
 
-test('theme CSS does not override the engine-computed per-puzzle letter/number font-size', async ({ page }) => {
-  await page.goto('file://' + htmlPath);
-  await ready(page);
+// The engine sizes letters and numbers per puzzle (sizesFor: ∝ 1/N_TURNS). A rule in any
+// theme that set them instead would freeze that scaling, so in every theme the letter
+// and number take the puzzle's own sizes.
+for (const theme of VALID_THEMES) {
+  test(`in the ${theme} theme, letters and numbers take the puzzle's own sizes`, async ({ page }) => {
+    const html = buildVariant(path.join(FIX, 'test-78.yaml'), p => { p.theme = theme; }, `theme-${theme}`, tmpDir);
+    await page.goto('file://' + html);
+    await ready(page);
 
-  // The engine sizes letters and numbers per puzzle (letterSize/numSize ∝ 1/N_TURNS)
-  // and writes them as SVG font-size presentation attributes. A theme `font-size`
-  // rule would win the cascade over those attributes and freeze the scaling, so the
-  // rendered size must still match each element's own attribute.
-  for (const id of ['#letter-1', '#cellnum-1']) {
-    const { attr, computed } = await page.locator(id).evaluate((el) => ({
-      attr:     parseFloat(el.getAttribute('font-size')),
-      computed: parseFloat(getComputedStyle(el).fontSize),
-    }));
-    expect(attr).toBeGreaterThan(0);
-    expect(computed).toBeCloseTo(attr, 1);
-  }
-});
+    const totalCells = await page.evaluate(() => window.PUZZLE_DATA.inward.reduce((sum, e) => sum + e.length, 0));
+    const { letterSize, numSize } = sizesFor(geometryFor(totalCells));
+    const fontSize = id => page.locator(id).evaluate(el => parseFloat(getComputedStyle(el).fontSize));
+    expect(await fontSize('#letter-1')).toBeCloseTo(letterSize, 2);
+    expect(await fontSize('#cellnum-1')).toBeCloseTo(numSize, 2);
+  });
+}
 
 // The bar and #menu-btn's place in it are shared CSS (shared/base.css,
 // theme-components.css), so one tool covers it.

@@ -31,15 +31,16 @@
   padding-top: 16px;
 }
 
-#puzzle-svg { display: block; overflow: visible; max-width: 100%; height: auto; }
+/* Full width, so the SVG's percentage sizes have a definite box to resolve against: a
+   flex column's `align-items: center` would shrink it to the SVG's own width. */
+.board-wrap { width: 100%; }
+#puzzle-svg { display: block; overflow: visible; max-width: 100%; height: auto; margin-inline: auto; }
 
-/* The crossings panel. Theme tokens only, and no type styles: those belong in shared/
-   (toolTemplates.test.js), so the headings take the browser's own weights. */
+/* The crossings panel's layout. Its colors are theme-components.css's, and its heading's
+   type shared/base.css's (toolTemplates.test.js). */
 #crossings {
   width: 100%;
   max-width: 700px;
-  border-radius: var(--theme-clue-radius);
-  background: color-mix(in srgb, var(--theme-color-active-clue) 28%, var(--theme-color-bg));
 }
 .cx-head { padding: 10px 12px 4px; }
 .cx-pattern { display: flex; flex-wrap: wrap; gap: 3px; margin: 6px 0; }
@@ -51,26 +52,15 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border: 1px solid var(--theme-color-cell-stroke);
-  background: var(--theme-color-cell-bg);
-  color: var(--theme-color-cell-text);
+  border: 1px solid;
 }
-.cx-box.cx-here { border-color: var(--theme-color-active-stroke); outline: 1px solid var(--theme-color-active-stroke); }
 #crossings h3 { margin: 8px 0 2px; }
 .cx-rows { list-style: none; margin: 0; padding: 0 6px 6px; }
-.cx-row { padding: 6px; border-radius: var(--theme-clue-radius); cursor: pointer; }
-.cx-row:hover { background: var(--theme-color-clue-hover); }
-.cx-row.secondary-entry { background: var(--theme-color-secondary-entry); }
-.cx-row.filled .clue-text {
-  text-decoration: var(--theme-clue-filled-decoration);
-  opacity: var(--theme-clue-filled-opacity);
-}
+.cx-row { padding: 6px; }
 .cx-row.cx-none { cursor: default; opacity: 0.55; }
-.cx-row.cx-none:hover { background: none; }
-.cx-row.cx-cursor.cx-none { outline: 1px solid var(--theme-color-soft-border); }
 
-.cell-num    { font-size: 8px; }
-.cell-letter { font-size: 14px; dominant-baseline: central; }
+#puzzle-svg { --letter-size: 14px; --num-size: 8px; }
+.cell-letter { dominant-baseline: central; }
 
 .clue-columns {
   display: grid;
@@ -131,7 +121,6 @@ html:not(.phone) #help-btn { position: absolute; }
     width: min(100%, calc(44dvh * var(--grid-aspect)));
     height: auto;
     max-width: none;
-    margin-inline: auto;
   }
 
   html:not(.phone) #crossings {

@@ -1,6 +1,6 @@
 'use strict';
 // What the tools' templates and stylesheets must keep in common, so they can't
-// drift apart again: the shared page markup, the placement of shared elements, and the
+// drift apart again: the placement of shared elements, and the
 // rule that a tool's stylesheets lay out its own containers and leave the look of shared
 // elements to shared/ (docs/ARCHITECTURE.md → "Tool stylesheets").
 
@@ -12,6 +12,9 @@ const { KINDS } = require('../build/tools');
 
 const ROOT = path.join(__dirname, '..', '..');
 const read = (tool, file) => fs.readFileSync(path.join(ROOT, tool, 'src', 'template', file), 'utf8');
+const shell = fs.readFileSync(path.join(ROOT, 'shared', 'page.html'), 'utf8');
+// The page's markup around a tool's board fragment, as the build assembles it.
+const pageWith = tool => shell.replace('{{BOARD}}', read(tool, 'board.html'));
 const squash = s => s.replace(/\s+/g, ' ').trim();
 
 // The open elements around the element with id `id`, outermost first, each as its
@@ -37,26 +40,16 @@ function rules(css) {
   }));
 }
 
-test('every template has the same <head> and the same markup after its page content', () => {
-  const head = t => squash(read(t, 'index.html').split('<body')[0]);
-  const tail = t => squash(read(t, 'index.html').slice(read(t, 'index.html').indexOf('<input id="hidden-input"')));
-  const [first, ...rest] = KINDS;
-  for (const tool of rest) {
-    assert.equal(head(tool), head(first), `${tool} <head>`);
-    assert.equal(tail(tool), tail(first), `${tool} tail`);
-  }
-});
-
-test('#done-wrong sits inside .puzzle-main in every template', () => {
+test('#done-wrong sits inside .puzzle-main on every page', () => {
   for (const tool of KINDS) {
-    const outer = ancestorsOf(read(tool, 'index.html'), 'done-wrong');
+    const outer = ancestorsOf(pageWith(tool), 'done-wrong');
     assert.ok(outer.some(tag => /class="[^"]*\bpuzzle-main\b/.test(tag)), tool);
   }
 });
 
 test('every .puzzle-toggle is a labeled group', () => {
   for (const tool of KINDS) {
-    const toggles = read(tool, 'index.html').match(/<[^>]*class="[^"]*\bpuzzle-toggle\b[^>]*>/g) || [];
+    const toggles = read(tool, 'board.html').match(/<[^>]*class="[^"]*\bpuzzle-toggle\b[^>]*>/g) || [];
     for (const tag of toggles) {
       assert.match(tag, /\brole="group"/, `${tool}: ${tag}`);
       assert.match(tag, /\baria-label="[^"]+"/, `${tool}: ${tag}`);
@@ -82,9 +75,10 @@ test("a tool's stylesheets leave shared elements to shared/", () => {
 });
 
 // Text sizes on a tool's board are its own: they are in the board's SVG units, which
-// each tool's geometry sets.
+// each tool's geometry sets. Its letters and numbers take theirs from the custom
+// properties in shared/base.css, so only the labels Marching Bands draws are sized here.
 const TYPE_PROPS = ['font-size', 'line-height', 'letter-spacing', 'font-weight', 'text-transform', 'font-family'];
-const BOARD_TEXT = /^\.(cell-num|cell-letter|row-label)$/;
+const BOARD_TEXT = /^\.(row-label|band-label)$/;
 
 test("a tool's stylesheets set no type style except on its board's text", () => {
   for (const tool of KINDS) {

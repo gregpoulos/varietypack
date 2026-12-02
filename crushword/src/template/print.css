@@ -1,14 +1,5 @@
-/* Shared print resets live in shared/themes/print-base.css (just before this file,
-   in the same cascade layer). Only crushword-specific print rules belong here. Unlike
-   Marching Bands, Crushword uses .clue-item (not .clue-group) for its clue
-   highlights, so print-base.css's generic .clue-item.* resets already cover
-   it — no clue-item override is needed here (see docs/CROSS_TOOL_SPEC.md ->
-   "Print-mode state erasure"). */
 @media print {
-  /* base.css's layout (grid on top, flex column; two clue columns via
-     .clue-columns) is already print-appropriate, but @media print shares the
-     cascade with screen styles — a narrow-viewport breakpoint could otherwise
-     leak into print. Re-declare both explicitly (see print-base.css). */
+  /* Re-declared against the narrow-screen breakpoint (print-base.css says why). */
   .puzzle-body   { display: flex; flex-direction: column; }
   .clue-columns  { display: grid; grid-template-columns: 1fr 1fr; max-width: none; }
   .clue-section  { break-inside: avoid; }
@@ -16,8 +7,6 @@
   /* The crossings panel is a screen aid: the page prints the grid and two plain
      columns. */
   #crossings { display: none; }
-
-  .cell-block { fill: #222; }
 
   .cell-caret { display: none; }
 }

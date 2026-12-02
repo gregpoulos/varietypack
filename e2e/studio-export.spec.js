@@ -3,12 +3,12 @@
 // The Export panel, and the build-only screen an answers-hidden file opens in.
 const fs   = require('fs');
 const yaml = require('js-yaml');
+const { CHECK_DELAY_MS } = require('../studio/src/model/app');
 const {
   test, expect, repoFile, openStudio, openExample, showPhase, expectReady, editAsYaml, openExampleAsYaml,
   yamlText, setYamlText, openExport, download,
 } = require('./studio-helpers');
 
-const CHECK_DELAY_MS = 300;   // the diagnostics debounce in studio/src/ui/App.jsx
 const MUDDLED = 'spiral/test/fixtures/test-78.muddled.yaml';
 
 async function openMuddled(page) {

@@ -8,16 +8,32 @@ const injectTemplate = require('./injectTemplate');
 const { composeThemeCss } = require('./themes');
 const { engineJs } = require('./engineBundle');
 
-// Shared skeleton for every tool's buildHtml(): read the tool's index.html template,
+const SHARED_DIR = path.join(__dirname, '..');
+
+// Shared skeleton for every tool's buildHtml(): read the page shell (shared/page.html),
+// the clue bar (shared/clue-bar.html, for a tool with one) and the tool's board.html,
 // compose its theme CSS, take the tool's bundled page script (engineBundle.js), and
-// inject title/css/js/puzzleData into the template. `tool` names the tool whose script
-// it is. Callers own everything about *which* fields end up in puzzleData
-// (commonPuzzleData(prepared) plus tool fields); this only owns the file I/O and
-// injection that is byte-for-byte identical across tools.
-function buildToolHtml(templateDir, { title, tool, puzzleData }, { theme, font, themeTokens } = {}) {
-  const template = fs.readFileSync(path.join(templateDir, 'index.html'), 'utf8');
+// inject title/css/js/puzzleData into the shell. `tool` names the tool whose script
+// it is.
+// `clueBar` is whether the tool has an active-clue bar: 'always' (it shows on every
+// layout, so the body reserves its height with `has-clue-bar`), 'phone' (the phone layout
+// shows it, so it ships `hidden` until setupPhoneLayout un-hides it; the desktop layout
+// has the crossings panel instead) or omitted (none). `layout: 'flanked'` is the board
+// between two clue lists (shared/base.css). Callers own everything about *which* fields
+// end up in puzzleData (commonPuzzleData(prepared) plus tool fields); this only owns
+// the file I/O and injection that is byte-for-byte identical across tools.
+function buildToolHtml(templateDir, { title, tool, puzzleData, clueBar, layout },
+  { theme, font, themeTokens } = {}) {
+  const read = file => fs.readFileSync(path.join(templateDir, file), 'utf8');
+  const shared = file => fs.readFileSync(path.join(SHARED_DIR, file), 'utf8');
+  const shell = shared('page.html');
   const css = composeThemeCss(templateDir, theme, font, themeTokens);
-  return injectTemplate(template, { title, css, js: engineJs(tool), puzzleData });
+  return injectTemplate(shell, {
+    title, css, js: engineJs(tool), puzzleData,
+    bodyClass: `tool-${tool}${clueBar === 'always' ? ' has-clue-bar' : ''}${layout === 'flanked' ? ' layout-flanked' : ''}`,
+    clueBar: clueBar ? shared('clue-bar.html').replace('{{HIDDEN}}', clueBar === 'phone' ? ' hidden' : '') : '',
+    board: read('board.html'),
+  });
 }
 
 // Returns the fields common to every tool's PUZZLE_DATA object.

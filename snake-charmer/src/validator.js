@@ -5,6 +5,8 @@ const { LOOPS, buildEntryMaps } = require('./entryMaps.mjs');
 const { HEADER_KEYS, validateCommonHeader } = require('../../shared/build/validation');
 const { validateEntry, checkMuddledGuard, checkCellStyles, warnUnknownKeys } = require('../../shared/build/validateEntry');
 
+const MIN_RING_SIZE = 8;
+
 // Ring cells where more than one entry starts, from the entries' cell lengths. Two
 // entries starting on one cell would put two numbers on one square.
 function findCoincidentStarts(lengths, loops) {
@@ -59,8 +61,8 @@ function validate(puzzle, options = {}) {
   }
 
   const ringSize = totalCells % LOOPS === 0 ? totalCells / LOOPS : 0;
-  if (ringSize > 0 && ringSize < 8) {
-    errors.push(`Ring size must be at least 8, got ${ringSize} (${totalCells} cells / ${LOOPS} loops)`);
+  if (ringSize > 0 && ringSize < MIN_RING_SIZE) {
+    errors.push(`Ring size must be at least ${MIN_RING_SIZE}, got ${ringSize} (${totalCells} cells / ${LOOPS} loops)`);
   }
   if (ringSize > 0 && ringSize % 2 !== 0) {
     errors.push(`Ring size must be even for the ring layout to close, got ${ringSize} (${totalCells} cells / ${LOOPS} loops)`);
@@ -121,4 +123,4 @@ function validate(puzzle, options = {}) {
   return { errors, warnings };
 }
 
-module.exports = { validate, findCoincidentStarts };
+module.exports = { validate, findCoincidentStarts, MIN_RING_SIZE };

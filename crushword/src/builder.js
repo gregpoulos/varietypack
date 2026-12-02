@@ -20,6 +20,7 @@ function buildHtml(prepared, opts) {
     title: prepared.title,
     tool: 'crushword',
     puzzleData,
+    clueBar: 'phone',
   }, opts);
 }
 

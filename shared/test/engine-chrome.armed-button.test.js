@@ -11,6 +11,7 @@ function makeBtn() {
     focusVisible: false,
     matches(sel) { return sel === ':focus-visible' && this.focusVisible; },
     textContent: 'Clear puzzle',
+    dataset: {},
     classList: {
       add(c)      { classes.add(c); },
       remove(c)   { classes.delete(c); },
@@ -114,4 +115,10 @@ test('an armed button disarms by itself after 3s, not before', () => {
   btn.click(); // arms again rather than confirming
   assert.strictEqual(confirmed, 0);
   assert.strictEqual(btn.textContent, 'Are you sure?');
+});
+
+test('it says what width to reserve: both labels, one per line', () => {
+  const btn = makeBtn();
+  setupArmedButton(btn, () => {});
+  assert.equal(btn.dataset.reserve, 'Clear puzzle\nAre you sure?');
 });

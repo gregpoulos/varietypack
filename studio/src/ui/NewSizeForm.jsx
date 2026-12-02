@@ -26,7 +26,7 @@ export function NewSizeForm({ kind, onCreate, onCancel }) {
       <p><b>New {kindName(kind)}.</b> How big should it be? You can change the size later.</p>
       <div class="size-fields">
         {kindModule.sizeFields.map(f => (
-          <label class="fld" key={f.name}><span>{f.label}</span>
+          <label class="field" key={f.name}><span class="legend">{f.label}</span>
             <input type="number" id={`new-size-${f.name}`} value={values[f.name]} min={f.min} max={f.max} step={f.step ?? 1}
               inputMode="numeric" onInput={e => setValues(v => ({ ...v, [f.name]: e.currentTarget.value }))} />
           </label>

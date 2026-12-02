@@ -1,42 +1,17 @@
-#grid-wrap {
+/* The board's box, centering its SVG. */
+.board-wrap {
   display: flex;
   justify-content: center;
   width: 100%;
 }
 
-#spiral-svg {
+#puzzle-svg {
   max-width: min(100%, 500px);
   height: auto;
   display: block;
 }
 
-.puzzle-body {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) min(500px, 100%) minmax(0, 1fr);
-  grid-template-areas: "left center right";
-  gap: 0 32px;
-  align-items: start;
-}
-
-.puzzle-center        { grid-area: center; }
-.clue-section-inward  { grid-area: left; }
-.clue-section-outward { grid-area: right; }
-
-.puzzle-center {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-
-@media (max-width: 880px) {
-  .puzzle-body {
-    display: block;
-  }
-  .clue-section-inward,
-  .clue-section-outward {
-    margin-top: 24px;
-  }
-}
+body { --board-col: min(500px, 100%); --board-col-print: min(40%, 500px); }
 
 /* A cell range ("12–18.") is wider than a clue number. */
 .clue-range {

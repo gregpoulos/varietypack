@@ -1,12 +1,8 @@
 'use strict';
 
-// The studio's structured editors: what every editor does, and the chrome they share.
-// A test loops over the kinds, over the EDITORS table, where each editor implements the
-// behavior or wires it with arguments of its own, titled `[<kind>]` so `npm run
-// test:e2e:tool` picks up each kind's share; a test of shared code alone runs on one kind
-// (docs/TESTING.md → "An e2e loop over tools follows the code"). What one editor alone
-// does is in studio-<kind>.spec.js, and the other screens have specs of their own
-// (studio-drafts, -export, -history and -yaml).
+// The studio's structured editors: what every editor does, and the chrome they share
+// (docs/TESTING.md → "The studio's tests"). Which tests loop over the kinds, through
+// EDITORS, follows docs/TESTING.md → "An e2e loop over tools follows the code".
 const fs   = require('fs');
 const yaml = require('js-yaml');
 const { placeholderClue } = require('../studio/src/model/placeholderClues');
@@ -27,34 +23,34 @@ const {
 //   grid      whether it has puzzle settings behind Grid…
 const EDITORS = {
   spiral: {
-    cell: '.sp-cell[data-index="6"]',
+    cell: '.board-cell[data-index="6"]',
     entries: p => p.inward.length + p.outward.length,
     newSize: { cells: 40 },
-    largest: { file: 'spiral/test/fixtures/test-122.yaml', cell: '.sp-cell[data-index="60"]' },
+    largest: { file: 'spiral/test/fixtures/test-122.yaml', cell: '.board-cell[data-index="60"]' },
     cellMenu: ['btn-circle', 'btn-rebus', 'btn-insert-before', 'btn-insert-after', 'btn-delete-cell'],
     grid: false,
   },
   'snake-charmer': {
-    cell: '.rc[data-k="1"]',
+    cell: '.board-cell[data-k="1"]',
     entries: p => p.entries.length,
     newSize: { cells: 16 },
-    largest: { file: 'snake-charmer/test/fixtures/double-turn-96.yaml', cell: '.rc[data-k="20"]' },
+    largest: { file: 'snake-charmer/test/fixtures/double-turn-96.yaml', cell: '.board-cell[data-k="20"]' },
     cellMenu: ['btn-circle', 'btn-rebus', 'btn-insert-before', 'btn-insert-after', 'btn-delete-cell'],
     grid: false,
   },
   'marching-bands': {
-    cell: 'rect.grid-cell[data-r="0"][data-c="3"]',
+    cell: 'rect.board-cell[data-r="0"][data-c="3"]',
     entries: p => [...p.rows, ...p.bands].reduce((n, g) => n + g.entries.length, 0),
     newSize: { size: 5 },
-    largest: { file: 'marching-bands/test/fixtures/mb-17.yaml', cell: 'rect.grid-cell[data-r="3"][data-c="3"]' },
+    largest: { file: 'marching-bands/test/fixtures/mb-17.yaml', cell: 'rect.board-cell[data-r="3"][data-c="3"]' },
     cellMenu: ['btn-circle', 'btn-rebus'],
     grid: true,
   },
   crushword: {
-    cell: 'rect.grid-cell[data-r="0"][data-c="2"]',
+    cell: 'rect.board-cell[data-r="0"][data-c="2"]',
     entries: p => Object.keys(p.across).length + Object.keys(p.down).length,
     newSize: { rows: 5, cols: 5 },
-    largest: { file: 'examples/crushword.yaml', cell: 'rect.grid-cell[data-r="1"][data-c="1"]' },
+    largest: { file: 'examples/crushword.yaml', cell: 'rect.board-cell[data-r="1"][data-c="1"]' },
     cellMenu: ['btn-circle', 'btn-block'],
     grid: true,
   },
@@ -97,8 +93,8 @@ for (const kind of KINDS) {
     await openExample(page, kind);
     const n = entries(yaml.load(fs.readFileSync(repoFile(`examples/${kind}.yaml`), 'utf8')));
     await expect(page.locator('#word-list .word-row')).toHaveCount(n);
-    // The checks count them too, in one meter or one per direction ("13 entries inward",
-    // "26 row entries").
+    // The checks count them too, in one meter or one per direction ("<n> entries inward",
+    // "<n> row entries").
     const counted = await page.locator('#checks [id^="meter-"]').evaluateAll(meters => meters
       .map(m => /(\d+) (?:\w+ )?entries/.exec(m.textContent)).reduce((sum, hit) => sum + (hit ? Number(hit[1]) : 0), 0));
     expect(counted).toBe(n);
@@ -454,7 +450,7 @@ test('the Puzzle box stacks the title, byline and instructions, in every phase',
   for (const view of ['clues', 'board']) {
     await showPhase(page, view);
     await expect(page.locator('.phase-side-col > #puzzle-box')).toBeVisible();
-    const title = await box('#header-title'), by = await box('.hs-byline'), ins = await box('.hs-instructions-wrap');
+    const title = await box('#header-title'), by = await box('.puzzle-box-byline'), ins = await box('.puzzle-box-instructions-wrap');
     expect(by.t).toBeGreaterThanOrEqual(title.b - 1);
     expect(ins.t).toBeGreaterThanOrEqual(by.b - 1);
     // One left edge: a column, not a ragged line.
@@ -479,7 +475,7 @@ test('a long title wraps inside the Puzzle box at a smaller size, and every fiel
   expect(inner).toBe(true);
   const tb = await title.boundingBox(), pb = await page.locator('#puzzle-box').boundingBox();
   expect(tb.x + tb.width).toBeLessThanOrEqual(pb.x + pb.width + 1);
-  expect(await page.locator('.ed.structured').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  expect(await page.locator('.editor.structured').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
   // Author and date have limits too.
   await page.locator('#header-author').fill('x'.repeat(100));
   expect((await page.locator('#header-author').inputValue()).length).toBeLessThan(100);
@@ -492,7 +488,7 @@ test('a long title never shrinks the instructions field away', async ({ page }) 
   await openExample(page);
   await page.locator('#header-instructions').fill('Read each clue twice.');
   await page.locator('#header-title').fill('An exceedingly long puzzle title that keeps on going and going '.repeat(2));
-  expect((await page.locator('.hs-instructions-wrap').boundingBox()).width).toBeGreaterThan(280);
+  expect((await page.locator('.puzzle-box-instructions-wrap').boundingBox()).width).toBeGreaterThan(280);
 });
 
 // ---- the toolbar ---------------------------------------------------------------------
@@ -541,7 +537,7 @@ test('the toolbar does not shift when the problems label changes', async ({ page
     .map(s => { const r = document.querySelector(s).getBoundingClientRect(); return [s, Math.round(r.left), Math.round(r.width), Math.round(r.top)]; }));
   const before = await boxes();
   // Block a cell: the label changes, and so does the status text at the left.
-  await page.locator('#board .grid-cell').nth(30).click();
+  await page.locator('#board .board-cell').nth(30).click();
   await page.keyboard.press('#');
   await expect(page.locator('#problems-chip')).not.toContainText('Ready to export');
   expect(await boxes()).toEqual(before);

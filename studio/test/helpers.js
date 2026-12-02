@@ -22,8 +22,8 @@ function deepFreeze(o) {
 
 // A runner for a kind module's commands: run(model, 'name', ...args) deep-freezes `model`
 // and calls the command on it, so a command that mutates its input fails the test. The
-// model is frozen in place rather than copied, so a test can still check that a command
-// that changes nothing returns the model itself (model-kinds.test.js says why).
+// model is frozen in place rather than copied, so a test can still check by identity
+// that a command handed back the model it was given (model-kinds.test.js says why).
 function commandRunner(kindModule) {
   return (model, name, ...args) => kindModule.commands[name](deepFreeze(model), ...args);
 }
@@ -34,7 +34,7 @@ const structureError = (re) => (err) => err instanceof StructureError && re.test
 // What the New puzzle prompt offers before the author types: each size field's default.
 const defaultSize = (kindModule) => Object.fromEntries(kindModule.sizeFields.map(f => [f.name, f.default]));
 
-// A new, empty structured document: a 40-cell Spiral unless told otherwise.
+// A new, empty structured document.
 const blankDoc = (kind = 'spiral', size = { cells: 40 }) => newDoc({ id: 'blank', now: 1, kind, size });
 
 // examples/<kind>.yaml opened as the studio opens a file, which makes it a structured

@@ -1,10 +1,8 @@
 'use strict';
 
 // The kind-module contract, stated at the top of src/model/kinds/spiral.js, checked once
-// over every kind in STRUCTURED: what each kind does the same way, through arguments of
-// its own. What a kind does differently (its geometry, labels and messages) is tested in
-// model-<kind>.test.js, and importing then exporting in model-roundtrip.test.js. A new
-// kind adds a row to ADDRESS.
+// over every kind in STRUCTURED (docs/TESTING.md → "The studio's tests"). A new kind
+// adds a row to ADDRESS.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { STRUCTURED } = require('../src/model/kinds');

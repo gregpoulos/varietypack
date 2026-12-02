@@ -1,11 +1,9 @@
-/* Shared print resets live in shared/themes/print-base.css (just before this file,
-   in the same cascade layer). Only snake-charmer-specific print rules belong here. */
 @media print {
   /* Stack ring above clues; scale grid to fit page */
   .puzzle-body  { display: block; }
-  #ring-wrap    { break-inside: avoid; }
-  #ring-container { min-width: 0; }
-  #ring-svg     { width: auto; max-width: min(17cm, 100%); max-height: 21cm; margin: 0 auto; }
+  .puzzle-center { break-inside: avoid; }
+  .board-wrap   { min-width: 0; }
+  #puzzle-svg   { width: auto; max-width: min(17cm, 100%); max-height: 21cm; margin: 0 auto; }
 
   /* Fit clues on one page */
   #clue-list { max-width: none; padding-top: 32px; }
@@ -17,5 +15,5 @@
 }
 
 @media print and (orientation: landscape) {
-  #ring-svg { max-width: min(23cm, 100%); max-height: 15cm; }
+  #puzzle-svg { max-width: min(23cm, 100%); max-height: 15cm; }
 }

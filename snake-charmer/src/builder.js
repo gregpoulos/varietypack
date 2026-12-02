@@ -20,6 +20,7 @@ function buildHtml(prepared, shape, opts) {
     title: prepared.title,
     tool: 'snake-charmer',
     puzzleData,
+    clueBar: 'always',
   }, opts);
 }
 

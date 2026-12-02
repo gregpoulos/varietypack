@@ -6,6 +6,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const yaml = require('js-yaml');
 const { buildPuzzleFile } = require('../test/helpers');
+const { uncrossedCells } = require('../crushword/src/grid.mjs');
+const { buildEntryMaps } = require('../crushword/src/typing.mjs');
 
 // ---- puzzle pages ----------------------------------------------------------
 
@@ -20,15 +22,16 @@ const { buildPuzzleFile } = require('../test/helpers');
 // same puzzle (puzzleDataOf in test/helpers.js).
 const answers = page => page.evaluate(() => window.PUZZLE_DATA.letters);
 
-// The id of the cell `answers(page)[i]` belongs to, and back: ring positions count from 0
-// in Snake Charmer, cell numbers from 1 elsewhere.
+// The id of the cell `answers(page)[i]` belongs to, and back (docs/CROSS_TOOL_SPEC.md →
+// "Engine bootstrap & structure").
 const cellIdAt = (kind, i) => `cell-${kind === 'snake-charmer' ? i : i + 1}`;
 const cellIndex = (kind, cellId) => Number(cellId.slice('cell-'.length)) - (kind === 'snake-charmer' ? 0 : 1);
 
 // Types one cell's content into the active cell of a tool that advances as it types. A
-// multi-letter cell is composed (Enter, its letters, Enter), and committing doesn't
-// advance, so an ArrowRight follows. In Marching Bands ArrowRight is spatial rather than
-// the typing order, so a composed cell must not end a row or band.
+// multi-letter cell is composed (Enter, its letters, Enter), and then an ArrowRight moves
+// on, since the commit holds the cursor (docs/CROSS_TOOL_SPEC.md → "Enter / Rebus button
+// — rebus entry"). In Marching Bands ArrowRight is spatial rather than the typing order,
+// so a composed cell must not end a row or band.
 async function typeCell(page, cell) {
   if (cell.length > 1) {
     await page.keyboard.press('Enter');
@@ -40,8 +43,8 @@ async function typeCell(page, cell) {
   }
 }
 
-// Fills a Crushword cell: clicks it, types `text` and commits it with Enter, since a
-// typed cell composes until something commits it.
+// Fills a Crushword cell: clicks it, types `text` and commits it with Enter
+// (docs/CROSS_TOOL_SPEC.md → "Crushword — explicit-commit typing").
 async function fillCell(page, cellId, text) {
   await page.locator('#' + cellId).click();
   for (const ch of text) await page.locator('#hidden-input').fill(ch.toUpperCase());
@@ -62,24 +65,22 @@ async function fillBoard(page, letters) {
   }
 }
 
+// The page's Crushword grid, and its entries (crushword/src/typing.mjs).
+const crushwordGrid = page => page.evaluate(() => window.PUZZLE_DATA.grid);
+const crushwordEntries = async page => buildEntryMaps(await crushwordGrid(page));
+
 // The first Crushword cell, in reading order, with both an across and a down entry
-// (`'crossed'`) or with only one (`'oneWay'`), read from the page's grid. → { id, dir },
-// where `dir` is the direction a one-way cell has; null when the grid has none.
-function findCrushwordCell(page, kind) {
-  return page.evaluate(kind => {
-    const g = window.PUZZLE_DATA.grid;
-    const open = (r, c) => g[r] !== undefined && g[r][c] === '.';
-    for (let r = 0; r < g.length; r++) {
-      for (let c = 0; c < g[r].length; c++) {
-        if (!open(r, c)) continue;
-        const across = open(r, c - 1) || open(r, c + 1), down = open(r - 1, c) || open(r + 1, c);
-        if (kind === 'crossed' ? across && down : across !== down) {
-          return { id: 'cell-' + (r * g[r].length + c + 1), dir: across ? 'across' : 'down' };
-        }
-      }
-    }
-    return null;
-  }, kind);
+// (`'crossed'`) or with only one (`'oneWay'`) → { id }, plus `dir` for a one-way cell:
+// the direction its entry runs. null when the grid has none.
+async function findCrushwordCell(page, kind) {
+  const grid = await crushwordGrid(page);
+  if (kind === 'oneWay') {
+    const [cell] = uncrossedCells(grid);
+    return cell ? { id: 'cell-' + (cell.r * grid[0].length + cell.c + 1), dir: cell.dir } : null;
+  }
+  const { across, down } = buildEntryMaps(grid);
+  const id = Object.keys(across.at).find(n => down.at[n]);
+  return id ? { id: 'cell-' + id } : null;
 }
 
 // Opens the help menu and clicks one of its rows (`#check-btn`, ...). A real user's path:
@@ -199,8 +200,8 @@ function buildWithClues(yamlPath, clueFor, name, dir) {
 
 module.exports = {
   // puzzle pages
-  answers, cellIdAt, cellIndex, clickHelpRow, fillBoard, fillCell, findCrushwordCell, readSave, recordCompletions,
-  rewriteSaveOnNextLoad, stubExampleCom, writeFrameHost,
+  answers, cellIdAt, cellIndex, clickHelpRow, crushwordEntries, crushwordGrid, fillBoard, fillCell,
+  findCrushwordCell, readSave, recordCompletions, rewriteSaveOnNextLoad, stubExampleCom, writeFrameHost,
   // fixture variants
   buildPuzzle, buildVariant, buildWithClues, SNAKE_CHARMER_LONG_ENTRY,
 };

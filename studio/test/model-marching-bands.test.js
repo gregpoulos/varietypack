@@ -1,7 +1,6 @@
 'use strict';
 
-// The Marching Bands kind module's own rules. What every kind does the same way is in
-// model-kinds.test.js.
+// The Marching Bands kind module's own rules (docs/TESTING.md → "The studio's tests").
 const { test } = require('node:test');
 const assert   = require('node:assert/strict');
 const mb       = require('../src/model/kinds/marching-bands');

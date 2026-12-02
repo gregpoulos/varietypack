@@ -1,15 +1,11 @@
 /* Skeleton theme — dark purple, strong personality. Overrides theme-base. */
 :root {
   --theme-font-body:    'Outfit', system-ui, sans-serif;
-  --theme-font-display: 'Outfit', system-ui, sans-serif;
-  --theme-font-button:  'Outfit', system-ui, sans-serif;
-  --theme-font-cell:    'Outfit', system-ui, sans-serif;
 
   --theme-color-header-rule: #7c3aed;
   --theme-title-tracking:    0.06em;
   --theme-title-transform:   uppercase;
   --theme-color-title:       #f0e6ff;
-  --theme-byline-style:      normal;
   --theme-byline-size:       0.9rem;
 
   --theme-color-bg:    #1a1520;
@@ -52,7 +48,7 @@
 
   --theme-color-circle:      #6d28d9;
   --theme-color-curl:        #6d28d9;
-  --theme-color-cell-center: #0d0b12;
+  --theme-color-block: #0d0b12;
 
   --theme-color-instructions: var(--theme-color-text);
 

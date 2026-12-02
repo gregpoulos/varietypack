@@ -108,9 +108,10 @@ a click on the other toggle option, and `noteKey` after a `.` that switched, whi
 the tip on every puzzle (see "localStorage key format"). Pinned by "a second click on the
 active cell shows the period tip at the cell, once" in `e2e/shared.spec.js`.
 
-The toggle's id and button attribute are named differently on each engine page
-(`#loop-toggle`, `#direction-toggle`, `#mode-toggle`), each for what that puzzle calls the
-concept; nothing shared selects on them (`shared.spec.js` uses `.puzzle-toggle .toggle-opt`).
+Each engine builds its toggle with `setupToggle` (`shared/engine-chrome.mjs`), which
+marks the active option with `.active` and `aria-pressed`. The group's id is named
+differently on each engine page (`#loop-toggle`, `#direction-toggle`, `#mode-toggle`),
+for what that puzzle calls the concept; nothing shared selects on it (`shared.spec.js` uses `.puzzle-toggle .toggle-opt`).
 The studio editors, which share `Latch`, all use `#cut-toggle` with `data-cut` holding the
 cut's name, the same value its rows carry.
 
@@ -240,11 +241,11 @@ A plain build ships its letters and checks the board cell by cell; a hashed buil
 only the board hash. Both go through one checker, so anything the solver sees (when
 feedback appears, what gets marked, what banner shows) is the same in both modes.
 
-When the last cell is filled, the board is checked: a correct board is painted solved
+When the last cell is filled, the board is checked: a correct board is marked solved
 (`.solved` on the board SVG, `.correct` on clue items in the tools that mark them; no cell
 is marked) and the congratulations dialog opens once; a wrong one shows the done-wrong
-banner. Nothing is checked automatically before every cell is filled, and nothing per
-entry; in a plain build the help menu's Check gives feedback on request.
+banner. `.solved` and `.correct` are state hooks, which no stylesheet reads yet. Nothing
+is checked automatically before every cell is filled, and nothing per entry; in a plain build the help menu's Check gives feedback on request.
 
 ### Hashed-mode feedback timing
 
@@ -347,8 +348,7 @@ cursor.
 
 Printing always gives the blank puzzle: no letters, marks, highlights or clue styling,
 whatever the solve state, and none of the interaction chrome. The shared print reset
-covers every cell state and `.clue-item` state, so a tool's `print.css` adds layout,
-plus the `.clue-group` resets Marching Bands needs.
+covers every cell state and `.clue-target` state, so a tool's `print.css` adds layout.
 
 ## Completion event
 

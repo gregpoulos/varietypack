@@ -128,8 +128,7 @@ html.phone .solve-byline {
   text-overflow: ellipsis;
 }
 html.phone #clues-btn { flex: none; height: var(--tap-min); min-width: 64px; }
-html.phone #menu-btn { position: static; flex: none; width: var(--tap-min); height: var(--tap-min); }
-html.phone #help-btn {
+html.phone .corner-btn {
   position: static;
   flex: none;
   width: var(--tap-min);
@@ -145,19 +144,15 @@ html.phone #help-panel {
   z-index: 10;
 }
 /* The menus' rows at the tap minimum. */
-html.phone #menu-panel .menu-toggle,
-html.phone #menu-panel #clear-btn,
-html.phone #help-panel button { min-height: var(--tap-min); }
+html.phone .menu-row { min-height: var(--tap-min); }
 
 /* The stage takes what the bars leave. The grid fills it, and the SVG's viewBox scales
    it to fit; the ID rules below undo each tool's desktop sizing. */
 html.phone #solve-stage { flex: 1; min-height: 0; }
 html.phone #grid-pane { height: 100%; padding: 6px 8px; }
 html.phone #grid-pane > *,
-html.phone #ring-svg,
-html.phone #spiral-svg,
 html.phone #puzzle-svg { width: 100%; height: 100%; max-width: none; }
-html.phone #ring-container { margin-top: 0; min-width: 0; }
+html.phone .board-wrap { display: block; margin-top: 0; min-width: 0; }
 
 /* The zoomed grid's edge shadows (addEdgeShadows in engine-phone.mjs): a strip inside
    the grid's SVG along each side beyond which more grid lies (#grid-pane[data-more],
@@ -175,7 +170,6 @@ html.phone #grid-pane[data-more~="right"]  .edge-shadow[data-side="right"] { opa
 @media (prefers-reduced-motion: reduce) {
   .edge-shadow { transition: none; }
 }
-html.phone #grid-wrap { display: block; }
 
 /* Not overscroll-behavior: contain. Until the solver scrolls the view flush, the pane
    fills most of the screen, and a swipe that couldn't pass to the page at the list's
@@ -334,7 +328,7 @@ html.phone #drawn-kb button {
   font-size: 1.1rem;
 }
 html.phone #drawn-kb .kb-mod { flex-grow: 1.5; font-size: 0.85rem; }
-/* pre-line: a label may break itself over two lines (Crushword's Prev/Next cell). */
+/* pre-line: a label may break itself over two lines (Prev cell, Next cell). */
 html.phone #drawn-kb .kb-bottom button { font-size: 0.8rem; line-height: 1.15; white-space: pre-line; }
 html.phone #drawn-kb .kb-wide { flex-grow: 2; font-weight: bold; }
 html.phone #drawn-kb .kb-arrow { width: 1.1rem; height: 1.1rem; fill: currentColor; }

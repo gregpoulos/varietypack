@@ -87,6 +87,8 @@ function isKeyboardFocus(el) {
   return el.matches(':focus-visible');
 }
 
+const ARMED_LABEL = 'Are you sure?';
+
 // Two-click arm/disarm button, for an action too costly to run on one click: Clear
 // puzzle and Reveal puzzle. First click swaps the label to "Are you sure?" and adds
 // `.armed` for 3s; a second click within that window calls onConfirmed(), which each
@@ -97,8 +99,13 @@ function isKeyboardFocus(el) {
 // returns to is the one the button reads at setup. Returns { disarm }, which the menu
 // holding the button calls when it closes: closing is how a solver cancels, and an arm
 // that outlived it would let a single click on reopening run the action.
+//
+// It also says what width to reserve (`data-reserve`, drawn by shared/base.css), so the
+// swap never reflows the menu: both labels, one per line, since which is wider depends
+// on the font.
 function setupArmedButton(btn, onConfirmed, refocus) {
   const restLabel = btn.textContent;
+  btn.dataset.reserve = restLabel + '\n' + ARMED_LABEL;
   let armed = false;
   let timer = null;
   function disarm() {
@@ -110,7 +117,7 @@ function setupArmedButton(btn, onConfirmed, refocus) {
   btn.addEventListener('click', () => {
     if (!armed) {
       armed = true;
-      btn.textContent = 'Are you sure?';
+      btn.textContent = ARMED_LABEL;
       btn.classList.add('armed');
       timer = setTimeout(disarm, 3000);
       if (refocus && !isKeyboardFocus(btn)) refocus();
@@ -138,6 +145,8 @@ function setupArmedButton(btn, onConfirmed, refocus) {
 //   canCompose()  → composer.canCompose(activeCell)
 //   refocus()     → restore hidden-input focus (optional)
 function setupRebusButton(btn, { onToggle, isComposing, canCompose = () => true, refocus }) {
+  // The longer of its two labels, so the swap never reflows #controls (shared/base.css).
+  btn.dataset.reserve = 'Rebus';
   // Idempotent: sync() runs from every syncUI(), i.e. on every keystroke and cursor move,
   // and assigning textContent replaces the text node even when the string is unchanged.
   // The guard also makes the extra sync() in the click handler free.
@@ -199,10 +208,10 @@ function scrollByKey(key) {
 // The fixed active-clue bar (docs/CROSS_TOOL_SPEC.md → "Active-clue banner"). show() puts
 // the active entry on the first row and the entry crossing the active cell on the second,
 // or hides that row when `crossing` is null. Each is { dir, num, clue }: `dir` is the
-// direction label, for a tool whose rows carry one; `clue` is pre-rendered markdown HTML,
-// set through setClueHtml. The bar's height is fixed (shared/base.css), so
-// hiding the row moves nothing. `el` is the bar and `text` the first row's clue text,
-// which the phone layout takes (setupPhoneLayout's `clueBar`).
+// direction label, for a tool whose rows carry one (else its label stays hidden);
+// `clue` is pre-rendered markdown HTML, set through setClueHtml. The bar's height is
+// fixed (shared/base.css), so hiding the row moves nothing. `el` is the bar and `text`
+// the first row's clue text, which the phone layout takes (setupPhoneLayout's `clueBar`).
 function setupClueBar() {
   const row = id => {
     const el = document.getElementById(id);
@@ -211,7 +220,8 @@ function setupClueBar() {
   };
   const primary = row('active-clue-primary'), secondary = row('active-clue-secondary');
   function fill(r, { dir, num, clue }) {
-    if (r.dir) r.dir.textContent = dir;
+    r.dir.textContent = dir ?? '';
+    r.dir.hidden = !dir;
     r.num.textContent = num + '.';
     setClueHtml(r.text, clue);
   }
@@ -457,11 +467,11 @@ function formatMs(ms) {
 function setupCongratsDialog({ title, date, onPlayAgain }) {
   const timeEl  = htmlEl('p', { id: 'congrats-time' });
   const copyBtn = htmlEl('button',
-    { id: 'congrats-copy-btn', type: 'button' }, 'Copy result');
+    { id: 'congrats-copy-btn', type: 'button', class: 'btn' }, 'Copy result');
   const viewBtn = htmlEl('button',
-    { id: 'congrats-view-btn', type: 'button' }, 'View puzzle');
+    { id: 'congrats-view-btn', type: 'button', class: 'btn' }, 'View puzzle');
   const playBtn = htmlEl('button',
-    { id: 'congrats-play-btn', type: 'button', autofocus: '' }, 'Play again');
+    { id: 'congrats-play-btn', type: 'button', class: 'btn', autofocus: '' }, 'Play again');
   const dialog  = htmlEl('dialog',
     { id: 'congrats-dialog', 'aria-label': 'Puzzle solved' },
     htmlEl('div', { id: 'congrats' },
@@ -518,7 +528,7 @@ function setupCongratsDialog({ title, date, onPlayAgain }) {
 // there with no explicit close handler.
 function setupKeysOverlay(shortcuts, refocus) {
   const btn = htmlEl('button',
-    { id: 'keys-btn', type: 'button', 'aria-label': 'Keyboard shortcuts' }, '?');
+    { id: 'keys-btn', type: 'button', class: 'corner-btn', 'aria-label': 'Keyboard shortcuts' }, '?');
   document.body.appendChild(btn);
 
   // showModal() focuses the autofocus close button, parking keystrokes off the grid.
@@ -528,7 +538,7 @@ function setupKeysOverlay(shortcuts, refocus) {
   // showModal(); it is a transparent frame, and #keys-modal is the visible card.
   const dialog = htmlEl('dialog',
     { id: 'keys-overlay', 'aria-label': 'Keyboard shortcuts' },
-    htmlEl('div', { id: 'keys-modal' },
+    htmlEl('div', { id: 'keys-modal', class: 'card' },
       htmlEl('div', { id: 'keys-modal-header' },
         htmlEl('span', {}, 'Keyboard shortcuts'),
         closeBtn),
@@ -575,7 +585,7 @@ function setupKeysOverlay(shortcuts, refocus) {
 // Returns { clearBtn, close, onClosed } for setupControls to wire.
 function setupOptionsMenu(refocus) {
   const btn = htmlEl('button', {
-    id: MENU_BTN_ID, type: 'button', 'aria-label': 'Menu',
+    id: MENU_BTN_ID, type: 'button', class: 'corner-btn', 'aria-label': 'Menu',
     'aria-haspopup': 'true', 'aria-expanded': 'false',
   }, '☰');
   // Tab order is help, options, shortcuts: the earlier-built shortcuts button stays last.
@@ -583,8 +593,8 @@ function setupOptionsMenu(refocus) {
   document.body.insertBefore(btn, keysBtn);
 
   const clearBtn = htmlEl('button',
-    { id: 'clear-btn', type: 'button', role: 'menuitem' }, 'Clear puzzle');
-  const panel = htmlEl('div', { id: 'menu-panel', role: 'menu', hidden: '' }, clearBtn);
+    { id: 'clear-btn', type: 'button', class: 'menu-row', role: 'menuitem' }, 'Clear puzzle');
+  const panel = htmlEl('div', { id: 'menu-panel', class: 'menu-panel card', role: 'menu', hidden: '' }, clearBtn);
   document.body.insertBefore(panel, keysBtn);
 
   const { close, onClosed } = setupPopupMenu(btn, panel, refocus);
@@ -610,10 +620,10 @@ function setupHelpMenu(refocus, rows, selfClosing = []) {
     }));
   }
   const btn = htmlEl('button', {
-    id: HELP_BTN_ID, type: 'button', 'aria-label': 'Help',
+    id: HELP_BTN_ID, type: 'button', class: 'corner-btn', 'aria-label': 'Help',
     'aria-haspopup': 'true', 'aria-expanded': 'false',
   }, ring);
-  const panel = htmlEl('div', { id: 'help-panel', role: 'menu', hidden: '' }, ...rows);
+  const panel = htmlEl('div', { id: 'help-panel', class: 'menu-panel card', role: 'menu', hidden: '' }, ...rows);
   const menuBtn = document.getElementById(MENU_BTN_ID); // help comes first in Tab order
   for (const el of [btn, panel]) document.body.insertBefore(el, menuBtn);
   document.body.classList.add('has-help-btn'); // the clue bar's gutter reads it (theme CSS)
@@ -744,7 +754,7 @@ function setupPopupMenu(btn, panel, refocus) {
 // { label, input } for the caller to place and wire.
 function menuToggle(id, text) {
   const input = htmlEl('input', { type: 'checkbox', id, role: 'menuitemcheckbox' });
-  const label = htmlEl('label', { id: id + '-label', class: 'menu-toggle' }, input, ' ' + text);
+  const label = htmlEl('label', { id: id + '-label', class: 'menu-toggle menu-row' }, input, ' ' + text);
   return { label, input };
 }
 
@@ -818,7 +828,7 @@ function setupControls({
   const revealPuzzle = rows.find(row => row.id === 'reveal-puzzle-btn');
   for (const row of rows) {
     row.btn = htmlEl('button',
-      { id: row.id, type: 'button', role: 'menuitem', disabled: '' }, row.label());
+      { id: row.id, type: 'button', class: 'menu-row', role: 'menuitem', disabled: '' }, row.label());
     // Every row acts on its first click but Reveal puzzle, which setupArmedButton wires.
     if (row !== revealPuzzle) row.btn.addEventListener('click', () => row.act(row.cells()));
   }
@@ -938,6 +948,37 @@ function switchTipPlacement({ target, board, tip, viewport }) {
   return { left, top: above ? aboveTop : belowTop, arrowX: cx - left, above };
 }
 
+// Browser-only: fills the empty `.puzzle-toggle` group `group` with one button per
+// option, `{ value, label }`, and wires them with a single delegated listener. A click
+// on the other option calls `onSelect(value)` and then points the switch tip at the
+// group; a click on the active option still calls `onSelect`, with no tip. Returns
+// `sync(value)`, which an engine calls from its syncUI to mark the active option
+// (`.active`, and `aria-pressed` for assistive tech) and to tell the group what a
+// click would switch from.
+function setupToggle(group, options, { onSelect, switchTip }) {
+  let current;
+  const buttons = options.map(({ label }) =>
+    htmlEl('button', { type: 'button', class: 'toggle-opt', 'aria-pressed': 'false' }, label));
+  group.append(...buttons);
+  group.addEventListener('click', e => {
+    const i = buttons.indexOf(e.target.closest('.toggle-opt'));
+    if (i < 0) return;
+    const switched = options[i].value !== current;
+    onSelect(options[i].value);
+    if (switched) switchTip.atToggle(group);
+  });
+  return {
+    sync(value) {
+      current = value;
+      buttons.forEach((btn, i) => {
+        const on = options[i].value === value;
+        btn.classList.toggle('active', on);
+        btn.setAttribute('aria-pressed', String(on));
+      });
+    },
+  };
+}
+
 // Browser-only: wires the switch tip. `what` ends its text ("… to switch inward /
 // outward"). Returns what an engine calls after a switch that changed something:
 // atCell(cell) after a click on the active cell, pointing at that cell; atToggle(toggle)
@@ -1029,5 +1070,5 @@ export {
   setupMarkLayer,
   setupKeydown, setupCellClicks, setupCongratsDialog, setupKeysOverlay, setupOptionsMenu,
   menuToggle, boolPref, setupControls, setupHelpMenu, setupEmbedResize, fillsView, PHONE_CLASS,
-  makeSwitchTipGate, switchTipPlacement, setupSwitchTip,
+  makeSwitchTipGate, switchTipPlacement, setupSwitchTip, setupToggle,
 };

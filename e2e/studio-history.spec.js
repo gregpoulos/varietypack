@@ -36,7 +36,7 @@ test('reload returns to the same puzzle and phase', async ({ page }) => {
 
 test('Back right after creating a puzzle still restores it on Forward', async ({ page }) => {
   await newPuzzle(page, 'spiral', { cells: 40 });
-  await page.locator('.sp-cell[data-index="0"]').click();
+  await page.locator('.board-cell[data-index="0"]').click();
   await page.locator('#board-input').focus();
   await page.keyboard.type('ABC');
   await page.goBack();
@@ -44,7 +44,7 @@ test('Back right after creating a puzzle still restores it on Forward', async ({
   await page.goForward();
   await expect(page.locator('#board')).toBeVisible();
   for (const [i, ch] of ['A', 'B', 'C'].entries()) {
-    await expect(page.locator(`.sp-ltr[data-index="${i}"]`)).toHaveText(ch);
+    await expect(page.locator(`.board-letter[data-index="${i}"]`)).toHaveText(ch);
   }
 });
 

@@ -12,7 +12,7 @@ export function CrushwordThumb({ rows, cols, blocks, fresh }) {
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
       const i = r * cols + c;
-      const cls = blocks && blocks[i] ? 't-blk' : fresh && fresh[i] ? 't-new' : 't-cell';
+      const cls = blocks && blocks[i] ? 'thumb-block' : fresh && fresh[i] ? 'thumb-new' : 'thumb-cell';
       rects.push(<rect key={i} class={cls} x={c * T} y={r * T} width={T} height={T} />);
     }
   }

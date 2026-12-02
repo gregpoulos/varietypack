@@ -1,12 +1,10 @@
 'use strict';
 
 // Behaviors the engines share, each test body written once over a per-tool adapter table
-// (TOOLS). A test loops over the tools only where each engine implements the behavior or
-// wires it with arguments of its own; one that lives entirely in shared code runs on one
-// tool (docs/TESTING.md → "An e2e loop over tools follows the code"). REBUS_TOOLS are the
-// three with rebus entry (Enter and the Rebus button); Crushword composes every cell as
-// it is typed instead, and its tests of that are in e2e/crushword.spec.js. Every title
-// starts `[<tool>]`, which is how `npm run test:e2e:tool` picks out one tool's share.
+// (TOOLS). Which tools a test runs on: docs/TESTING.md → "An e2e loop over tools follows
+// the code". REBUS_TOOLS are the three with rebus entry (docs/CROSS_TOOL_SPEC.md → "Enter
+// / Rebus button — rebus entry"); Crushword's typing is tested in e2e/crushword.spec.js.
+// Every title starts `[<tool>]` (docs/TESTING.md → "Writing an e2e test").
 
 const { test, expect } = require('@playwright/test');
 const assert = require('node:assert/strict');
@@ -35,19 +33,19 @@ const { buildEntryMaps } = require('../crushword/src/typing.mjs');
 //   sameEntryCellId  another cell of markCellId's entry
 //   switchCellId     a cell not active at load, with an entry each way, so a second
 //                    click on it switches direction, mode or loop
-//   explicitCommit   a typed cell composes until something commits it (Crushword)
-//   hidesEntries     entry boundaries are the puzzle, so no clue item is ever marked
-//                    .correct or .filled (Marching Bands; docs/CROSS_TOOL_SPEC.md →
-//                    "Active-clue banner")
+//   explicitCommit   Crushword (docs/CROSS_TOOL_SPEC.md → "Crushword — explicit-commit
+//                    typing")
+//   hidesEntries     Marching Bands, which marks no clue item .correct or .filled
+//                    (docs/CROSS_TOOL_SPEC.md → "Active-clue banner")
 
 const TOOLS = [
   {
-    name: 'spiral', board: '#spiral-svg',
+    name: 'spiral', board: '#puzzle-svg',
     fixtures: { plain: 'test-78', hashed: 'test-78.muddled', rebus: 'rebus-40', rebusHashed: 'rebus-40.muddled' },
     firstCellId: 'cell-1', markCellId: 'cell-1', sameEntryCellId: 'cell-2', switchCellId: 'cell-2',
   },
   {
-    name: 'snake-charmer', board: '#ring-svg',
+    name: 'snake-charmer', board: '#puzzle-svg',
     fixtures: { plain: 'circle-8', hashed: 'circle-8.muddled', rebus: 'rebus-8', rebusHashed: 'rebus-8.muddled' },
     firstCellId: 'cell-0', markCellId: 'cell-0', sameEntryCellId: 'cell-1', switchCellId: 'cell-1',
   },
@@ -112,8 +110,8 @@ const activeCellNum = async (tool, page) => numOf(await page.locator(`${cellsOf(
 const answerOf = async (tool, page, cellId) => (await answers(page))[cellIndex(tool.name, cellId)].toUpperCase();
 const wrongFor = answer => (answer.startsWith('Z') ? 'Q' : 'Z');
 
-// Types `text` into the active cell and commits it, so the cell counts as filled. The
-// rebus tools commit as they advance; Crushword's cell composes until Enter.
+// Types `text` into the active cell and commits it (with Enter, on an `explicitCommit`
+// tool), so the cell counts as filled.
 async function typeCommitted(tool, page, text) {
   await page.locator('#hidden-input').fill(text);
   if (tool.explicitCommit) await page.keyboard.press('Enter');
@@ -136,8 +134,7 @@ async function fillFirstWrong(tool, page) {
 }
 
 // ---- The shortcuts dialog — shared code, one tool -------------------------------------
-// setupKeysOverlay: a modal <dialog>, so while it is open neither Tab nor a typed letter
-// reaches the puzzle.
+// setupKeysOverlay.
 
 {
   const tool = byName('crushword');
@@ -148,6 +145,7 @@ async function fillFirstWrong(tool, page) {
     const firstLetter = page.locator('#' + letterId(tool.firstCellId));
     await expect(overlay).toBeHidden();
 
+    // Its button opens it, and then neither Tab nor a letter reaches the puzzle.
     await page.click('#keys-btn');
     await expect(page.locator('#keys-modal')).toBeVisible();
     for (let i = 0; i < 8; i++) {
@@ -157,11 +155,13 @@ async function fillFirstWrong(tool, page) {
     await page.keyboard.type('A');
     await expect(firstLetter).toHaveText('');
 
+    // Escape closes it, and a letter lands again.
     await page.keyboard.press('Escape');
     await expect(overlay).toBeHidden();
     await page.keyboard.type('A');
     await expect(firstLetter).toHaveText('A');
 
+    // ? opens it, and a click outside closes it.
     await page.keyboard.press('?');
     await expect(overlay).toBeVisible();
     await page.mouse.click(5, 5);
@@ -170,9 +170,7 @@ async function fillFirstWrong(tool, page) {
 }
 
 // ---- Copy result — shared code, one tool ----------------------------------------------
-// setupCongratsDialog. navigator.clipboard exists only in secure contexts, so a page on
-// plain http:// has none; the button must say so rather than claim a copy that never
-// happened.
+// setupCongratsDialog.
 
 {
   const tool = byName('spiral');
@@ -200,8 +198,7 @@ async function fillFirstWrong(tool, page) {
 }
 
 // ---- The byline — shared code, one tool -----------------------------------------------
-// renderByline. An empty byline would still add its margin under the title, so a puzzle
-// with no author or date hides it.
+// renderByline.
 
 {
   const tool = byName('spiral');
@@ -529,11 +526,9 @@ for (const tool of TOOLS) {
 }
 
 // ---- A solved board after a reload — every tool ---------------------------------------
-// The save holds no solved flag, so restoreAndSeal re-judges the restored content: the
-// board is painted solved again (repaintIfSolved) and the latch sealed (sealIfSolved), so
-// the dialog stays shut and the board takes no edits. The solve marks no cell, so none
-// comes back marked. Each tool solves its rebus fixture, composing its multi-letter
-// cells.
+// restoreAndSeal: the board comes back painted solved and its latch sealed, so the dialog
+// stays shut and the board takes no edits. The solve marks no cell, so none comes back
+// marked. Each tool solves its rebus fixture, composing its multi-letter cells.
 
 for (const tool of TOOLS) {
   test(`[${tool.name}] a solved board restores solved and sealed`, async ({ page }) => {
@@ -721,9 +716,9 @@ for (const tool of REBUS_TOOLS) {
 
 // ---- A hashed solve from accented typing — every tool ---------------------------------
 // The board string is the builder's boardHash preimage only if the engine joins the same
-// cells in the same order (docs/CROSS_TOOL_SPEC.md → "The board string"); only e2e can
-// show that for a hashed build. Each engine runs what the solver types through the shared
-// normalize(), which folds é to e, so accented typing fills the plain letters. A hashed
+// cells in the same order (docs/CROSS_TOOL_SPEC.md → "The board string"), which only e2e
+// covers (docs/TESTING.md → "End-to-end tests"). Each engine runs what the solver types
+// through the shared normalize(), so accented typing fills the plain letters. A hashed
 // page has no Check or Reveal, so the solve reports no help.
 
 const ACCENTED = { A: 'Á', C: 'Ç', E: 'É', I: 'Í', N: 'Ñ', O: 'Ö', U: 'Ü' };
@@ -806,9 +801,7 @@ for (const tool of TOOLS) {
 }
 
 // ---- A checked cell stays in the active-entry highlight — every tool ------------------
-// The highlight shows which entry the cursor is in; it does not double as a to-do list,
-// so a cell already marked correct highlights with the rest of its entry
-// (docs/CROSS_TOOL_SPEC.md → "syncUI() contract"). Each engine paints its own highlight.
+// docs/CROSS_TOOL_SPEC.md → "syncUI() contract". Each engine paints its own highlight.
 
 for (const tool of TOOLS) {
   test(`[${tool.name}] a cell marked correct keeps the active-entry highlight`, async ({ page }) => {
@@ -964,8 +957,8 @@ for (const tool of TOOLS) {
 
 // ---- Typing and rebus entry — the rebus tools -----------------------------------------
 // Each engine's keydown and input handlers are its own. Cell numbers differ by tool
-// (Snake Charmer's ring starts at cell-0, the others at cell-1), so a test counts from
-// its first cell's.
+// (docs/CROSS_TOOL_SPEC.md → "Engine bootstrap & structure"), so a test counts from its
+// tool's firstCellId.
 
 for (const tool of REBUS_TOOLS) {
   test(`[${tool.name}] Backspace clears a filled cell in place, then retreats and clears the previous cell when empty`, async ({ page }) => {
@@ -1066,9 +1059,7 @@ for (const tool of REBUS_TOOLS) {
     expect(await completions()).toHaveLength(1);
   });
 
-  // Each engine carries `composing` in its save and resumes the cursor on that cell at
-  // restore; otherwise focusCell would commit it on the way to the default cell
-  // (docs/CROSS_TOOL_SPEC.md → "Composition is saved state").
+  // docs/CROSS_TOOL_SPEC.md → "Composition is saved state", which each engine implements.
   test(`[${tool.name}] a half-composed cell restores from autosave still composing`, async ({ page }) => {
     await page.goto('file://' + tool.paths.rebus);
     await ready(tool, page);
@@ -1116,9 +1107,8 @@ for (const tool of REBUS_TOOLS) {
 }
 
 // ---- Filled clues — the tools that show their entries ---------------------------------
-// `.filled` marks a clue whose cells all hold content, right or wrong; each engine
-// derives it in syncUI(), apart from `.correct` (docs/CROSS_TOOL_SPEC.md → "Filled
-// clues"). Marching Bands marks none, which the solve test above checks.
+// docs/CROSS_TOOL_SPEC.md → "Filled clues"; each engine derives `.filled` in its own
+// syncUI(). Marching Bands marks none, which the solve test above checks.
 
 for (const tool of TOOLS.filter(t => !t.hidesEntries)) {
   test(`[${tool.name}] a clue is .filled once its cells hold content — wrong or right — and loses it on delete`, async ({ page }) => {
@@ -1290,19 +1280,17 @@ for (const tool of TOOLS) {
 }
 
 // ---- Multi-letter cells stay centered — every tool ------------------------------------
-// A multi-letter cell's letter is scaled down in place. WebKit (Safari, every iOS
-// browser) mis-resolves transform-box: fill-box for SVG <text>, which slid the letter
-// toward the drawing's top-left — so WebKit is the project that catches a regression.
-// The scaling is one rule over every tool's own letter elements (see the comment on
-// .cell-letter in theme-components.css), so each tool is looped. Measured by property —
-// the letter's center inside its cell — not by recomputing the scale.
+// A multi-letter cell's text is drawn smaller (.len-* in shared/base.css; Crushword fits
+// its own) and must stay on its cell as it shrinks. Each tool places its own letter
+// elements, so each is looped. Measured by property — the letter's center inside its
+// cell — not by recomputing a size.
 
 for (const tool of TOOLS) {
   test(`[${tool.name}] a multi-letter cell's text stays centered in its cell while typing`, async ({ page }) => {
     await page.goto('file://' + tool.paths.rebus);
     await ready(tool, page);
 
-    // A cell away from the drawing's origin, where a mis-pivoted scale shows most.
+    // A cell away from the drawing's origin, where text shrinking toward it shows most.
     const cellId = await page.evaluate(() => {
       const letters = [...document.querySelectorAll('[id^="letter-"]')];
       return letters[Math.floor(letters.length / 2)].id.replace('letter-', 'cell-');
@@ -1311,7 +1299,8 @@ for (const tool of TOOLS) {
     const cap = tool.explicitCommit ? Math.min(3, await page.evaluate(() => window.PUZZLE_DATA.maxCellLetters)) : 3;
     if (!tool.explicitCommit) await page.keyboard.press('Enter');
 
-    // Cells are tens of pixels wide; the fixed-origin bug misplaced the letter by ~100px.
+    // Cells are tens of pixels wide; a letter shrinking toward the wrong point lands
+    // tens of pixels from its cell.
     const TOLERANCE = 2;
     for (let n = 1; n <= cap; n++) {
       await page.locator('#hidden-input').fill('ABC'[n - 1]);
@@ -1325,6 +1314,51 @@ for (const tool of TOOLS) {
       expect(cx, `letter center x ${where}`).toBeLessThan(cell.x + cell.width + TOLERANCE);
       expect(cy, `letter center y ${where}`).toBeGreaterThan(cell.y - TOLERANCE);
       expect(cy, `letter center y ${where}`).toBeLessThan(cell.y + cell.height + TOLERANCE);
+    }
+  });
+}
+
+// ---- Multi-letter cells shrink as drawn — every tool but Crushword -------------------
+// The more letters a cell holds, the smaller its text (.len-* in shared/base.css), and it
+// is drawn at that size. Measured as rendered, not as computed font-size: a browser's
+// minimum font size clamps only what it draws, and a .len-long letter is a few user
+// units. Firefox's rendered text box isn't in proportion to font-size, so the reference
+// is the same text at the full size, scaled down to the computed one by a transform,
+// which no minimum font size reaches. Crushword fits its letters to the cell
+// instead (e2e/crushword.spec.js).
+
+for (const tool of REBUS_TOOLS) {
+  test(`[${tool.name}] a multi-letter cell's text is drawn smaller, at its computed size`, async ({ page }) => {
+    await page.goto('file://' + tool.paths.rebus);
+    await ready(tool, page);
+    const cellId = await page.evaluate(() => {
+      const letters = [...document.querySelectorAll('[id^="letter-"]')];
+      return letters[Math.floor(letters.length / 2)].id.replace('letter-', 'cell-');
+    });
+    await page.locator('#' + cellId).click();
+    await page.keyboard.press('Enter');
+    const letter = page.locator('#' + letterId(cellId));
+
+    await page.locator('#hidden-input').fill('A');
+    const full = await letter.evaluate(el => getComputedStyle(el).fontSize);
+    let previous = await letter.evaluate(el => el.getBoundingClientRect().height);
+    for (const ch of 'BCD') {
+      await page.locator('#hidden-input').fill(ch);
+      const { height, reference } = await letter.evaluate((el, fullSize) => {
+        const ref = el.cloneNode(true);
+        ref.removeAttribute('id');
+        ref.classList.remove('len-2', 'len-3', 'len-long');
+        ref.style.fontSize = fullSize;
+        ref.style.transform = `scale(${parseFloat(getComputedStyle(el).fontSize) / parseFloat(fullSize)})`;
+        el.after(ref);
+        const drawn = { height: el.getBoundingClientRect().height, reference: ref.getBoundingClientRect().height };
+        ref.remove();
+        return drawn;
+      }, full);
+      const where = `with ${(await letter.textContent()).length} letters`;
+      expect(height, `drawn smaller ${where}`).toBeLessThan(previous);
+      expect(Math.abs(height - reference), `drawn at its computed size ${where}`).toBeLessThan(0.5);
+      previous = height;
     }
   });
 }
@@ -1433,6 +1467,7 @@ for (const tool of TOOLS) {
     await page.goto('file://' + tool.paths.plain);
     await ready(tool, page);
 
+    // Opening the options menu closes the help menu.
     await page.locator('#help-btn').click();
     await expect(helpPanel(page)).toBeVisible();
     await expect(page.locator('#hidden-input')).toBeFocused(); // a pointer open keeps focus on the puzzle
@@ -1440,10 +1475,12 @@ for (const tool of TOOLS) {
     await expect(helpPanel(page)).toBeHidden();
     await expect(menuPanel(page)).toBeVisible();
 
+    // Opening the help menu closes the options menu.
     await page.locator('#help-btn').click();
     await expect(menuPanel(page)).toBeHidden();
     await expect(helpPanel(page)).toBeVisible();
 
+    // Typing closes the help menu.
     await page.keyboard.press('KeyA');
     await expect(helpPanel(page)).toBeHidden();
   });
@@ -1453,8 +1490,8 @@ for (const tool of TOOLS) {
     await ready(tool, page);
     const firstLetter = page.locator('#' + letterId(tool.firstCellId));
 
-    // A viewport corner misses both #menu-btn (top right) and the panel below it. The
-    // click outside leaves focus on the puzzle, so typing lands.
+    // A click outside, at a viewport corner, clear of #menu-btn (top right) and the panel
+    // below it. It leaves focus on the puzzle, so typing lands.
     await page.click('#menu-btn');
     await expect(menuPanel(page)).toBeVisible();
     await page.mouse.click(5, 5);
@@ -1462,23 +1499,24 @@ for (const tool of TOOLS) {
     await page.keyboard.type('A');
     await expect(firstLetter).toHaveText('A');
 
+    // Escape.
     await page.click('#menu-btn');
     await page.keyboard.press('Escape');
     await expect(menuPanel(page)).toBeHidden();
 
+    // A confirmed Clear.
     await page.click('#menu-btn');
     await page.locator('#clear-btn').click();   // arms
     await page.locator('#clear-btn').click();   // confirms
     await expect(menuPanel(page)).toBeHidden();
   });
 
-  // The menu is no modal: typing while it's open types into the puzzle and closes it, the
-  // same whether or not a click in the menu came first. A bare modifier is not typing.
   test(`[${tool.name}] typing with the options menu open types into the puzzle and closes the menu`, async ({ page }) => {
     await page.goto('file://' + tool.paths.rebus);
     await ready(tool, page);
     const firstLetter = page.locator('#' + letterId(tool.firstCellId));
 
+    // Typing on a menu just opened, after a bare modifier, which is not typing.
     await page.click('#menu-btn');
     await page.keyboard.press('Shift');
     await expect(menuPanel(page)).toBeVisible();
@@ -1486,16 +1524,15 @@ for (const tool of TOOLS) {
     await expect(firstLetter).toHaveText('A');
     await expect(menuPanel(page)).toBeHidden();
 
+    // Typing after a click inside the panel, on no row.
     await page.click('#menu-btn');
-    await menuPanel(page).click({ position: { x: 2, y: 2 } }); // inside the panel, on no row
+    await menuPanel(page).click({ position: { x: 2, y: 2 } });
     await page.keyboard.type('B');
     await expect(firstLetter).toHaveText('AB');
     await expect(menuPanel(page)).toBeHidden();
   });
 
-  // An armed row's label swaps to "Are you sure?"; the space for the wider label is
-  // reserved (#clear-btn::after and its kin in shared/base.css), so the panel keeps its
-  // size rather than narrowing and shifting while armed.
+  // The label reservation in shared/base.css (`[data-reserve]::after`).
   test(`[${tool.name}] arming Clear or Reveal puzzle leaves its menu the same size`, async ({ page }) => {
     await page.goto('file://' + tool.paths.plain);
     await ready(tool, page);
@@ -1511,9 +1548,8 @@ for (const tool of TOOLS) {
 }
 
 // ---- Locked cells — every tool, and Backspace and Enter on the rebus tools ------------
-// A checked or revealed cell is locked: keys move the cursor as if they had landed, but
-// leave its content alone (docs/CROSS_TOOL_SPEC.md → "Locked cells"; makeCellStore's
-// isLocked holds the rule). Each engine's key handlers consult it.
+// docs/CROSS_TOOL_SPEC.md → "Locked cells". makeCellStore's isLocked holds the rule, and
+// each engine's key handlers consult it.
 
 for (const tool of TOOLS) {
   const letterOf = cellId => '#' + letterId(cellId);
@@ -1788,10 +1824,8 @@ for (const tool of TOOLS) {
   });
 
   // The commonest way to finish with Reveal: fill the board, get the done-wrong banner,
-  // then reveal the wrong cell. The reveal completes the board, so its save must come
-  // after the solved painting: a save taken before it keeps only the revealed cell as
-  // correct, and the board reloads looking unsolved (done-wrong banner) with the
-  // completion latch open, so the next keystroke fires a second completion event.
+  // then reveal the wrong cell, which completes the board through makeHelpActions'
+  // revealSet.
   test(`[${tool.name}] a board finished by Reveal cell reloads solved, and completes only once`, async ({ page }) => {
     await page.goto('file://' + tool.paths.plain);
     await ready(tool, page);
@@ -1817,9 +1851,8 @@ for (const tool of TOOLS) {
     await expect(page.locator('#congrats-dialog')).toBeHidden();
   });
 
-  // Reveal on a cell just typed right: no Enter even in Crushword, whose cell is still
-  // composing, and Reveal must leave its letter as in the other tools. The solver asked,
-  // so it is revealed.
+  // Reveal on a cell just typed right, with no Enter, so that in Crushword it is still
+  // composing (revealCells).
   test(`[${tool.name}] Reveal cell on a cell just typed right marks it revealed and keeps its letter`, async ({ page }) => {
     await page.goto('file://' + tool.paths.plain);
     await ready(tool, page);
@@ -1900,8 +1933,8 @@ for (const tool of TOOLS) {
 
 // Revealing every cell by hand, one Reveal each, completes the board once. The rule is
 // the shared completion path's, so one board covers it, the smallest: Snake Charmer's
-// circle-8, with 8 cells. Each engine's own reveal-to-completion wiring is covered by
-// "a board finished by Reveal cell reloads solved" above.
+// circle-8. Each engine's own reveal-to-completion wiring is covered by "a board finished
+// by Reveal cell reloads solved" above.
 {
   const tool = byName('snake-charmer');
   test(`[${tool.name}] revealing every cell completes the puzzle once, reporting the reveals`, async ({ page }) => {
@@ -2084,10 +2117,8 @@ for (const tool of TOOLS) {
 
 // ---- Armed rows and menu focus — shared code, one tool --------------------------------
 // setupArmedButton arms Clear and Reveal puzzle, and setupControls disarms each when its
-// menu closes: Escape, typing or a click away is how a solver cancels, and an arm that
-// survived would let one click on the reopened menu run the destructive action. The label
-// checks use a short timeout because the arm also lapses by itself after 3s, which a
-// default-length retry would wait out.
+// menu closes (setupArmedButton says why). The label checks use a short timeout because
+// the arm also lapses by itself, which a default-length retry would wait out.
 
 {
   const tool = byName('crushword');

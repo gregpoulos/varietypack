@@ -4,6 +4,8 @@ const { HEADER_KEYS, validateCommonHeader } = require('../../shared/build/valida
 const { validateEntry, checkMuddledGuard, checkCellStyles, sameCell, warnUnknownKeys } = require('../../shared/build/validateEntry');
 const { cellsOfEntries } = require('./layout.mjs');
 
+const MIN_CELLS = 40;
+
 function validate(puzzle) {
   const errors   = [];
   const warnings = [];
@@ -45,8 +47,8 @@ function validate(puzzle) {
   if (inwardTotal !== outwardTotal) {
     errors.push(`Inward and outward cell counts must be equal (inward: ${inwardTotal}, outward: ${outwardTotal})`);
   }
-  if (inwardTotal < 40) {
-    errors.push(`Total cell count must be at least 40, got ${inwardTotal}`);
+  if (inwardTotal < MIN_CELLS) {
+    errors.push(`Total cell count must be at least ${MIN_CELLS}, got ${inwardTotal}`);
   }
 
   // Reversal check: only possible with actual answers (every entry produced cells).
@@ -80,4 +82,4 @@ function validate(puzzle) {
   return { errors, warnings };
 }
 
-module.exports = { validate };
+module.exports = { validate, MIN_CELLS };

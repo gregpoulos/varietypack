@@ -7,7 +7,7 @@ import {
   clueTextEl, flashWrong, htmlEl, onClueClick, renderByline, renderInstructions,
   scrollByKey, setupCellClicks, setupClueBar, setupCongratsDialog, setupControls,
   setupEmbedResize, setupKeydown, setupKeysOverlay, setupRebusButton, setupStorage,
-  setupMarkLayer, setupSwitchTip, storageKey, svgEl
+  setupMarkLayer, setupSwitchTip, setupToggle, storageKey, svgEl
 } from '../../../shared/engine-chrome.mjs';
 import { setupPhoneLayout } from '../../../shared/engine-phone.mjs';
 import { LOOPS, buildEntryMaps, nextRingPos, prevRingPos } from '../entryMaps.mjs';
@@ -118,9 +118,9 @@ function init() {
   }
 
   function syncUI() {
-    // Toggle buttons: mark the active segment (loopBtns is built in Event wiring;
+    // Toggle buttons: mark the active segment (loopToggle is built in Event wiring;
     // syncUI first runs in Restore & focus).
-    loopBtns.forEach((btn, i) => btn.classList.toggle('active', i === activeLoop));
+    loopToggle.sync(activeLoop);
     // Composition also ends on any cursor move, which never touches the button.
     rebusBtn.sync();
 
@@ -198,7 +198,7 @@ function init() {
 
   // ── Build SVG ─────────────────────────────────────────────────────────────
 
-  const svg = document.getElementById('ring-svg');
+  const svg = document.getElementById('puzzle-svg');
   svg.setAttribute('width', svgWidth);
   svg.setAttribute('height', svgHeight);
   svg.setAttribute('viewBox', `0 0 ${svgWidth} ${svgHeight}`);
@@ -262,7 +262,7 @@ function init() {
   const cluesList = document.getElementById('clues');
   const fillItems = [];
   data.entries.forEach((entry, i) => {
-    const li = htmlEl('li', { class: 'clue-item', 'data-entry': i },
+    const li = htmlEl('li', { class: 'clue-item clue-target', 'data-entry': i },
       htmlEl('span', { class: 'clue-num' }, (i + 1) + '.'),
       clueTextEl(entry.clue));
     // Clue click → jump to the entry's first cell, in its own loop.
@@ -294,11 +294,10 @@ function init() {
   setupEmbedResize();
   const switchTip = setupSwitchTip('loops', { isSolved: () => latch.solved });
 
-  const loopBtns = (() => {
-    const toggle = document.getElementById('loop-toggle');
+  const loopToggle = (() => {
     const cumPos = [0];
     for (const e of data.entries) cumPos.push(cumPos[cumPos.length - 1] + e.length);
-    return Array.from({ length: LOOPS }, (_, l) => {
+    const options = Array.from({ length: LOOPS }, (_, l) => {
       const loopStart = l * ringSize;
       const loopEnd = (l + 1) * ringSize;
       let first = -1, last = -1;
@@ -308,15 +307,11 @@ function init() {
           last = i + 1;
         }
       }
-      const btn = htmlEl('button', { type: 'button', class: 'toggle-opt' + (l === 0 ? ' active' : '') },
-        `Clues ${first}–${last}`);
-      btn.addEventListener('click', () => {
-        const switched = l !== activeLoop;
-        focusCell(activeRingPos, l);
-        if (switched) switchTip.atToggle(toggle);
-      });
-      toggle.appendChild(btn);
-      return btn;
+      return { value: l, label: `Clues ${first}–${last}` };
+    });
+    return setupToggle(document.getElementById('loop-toggle'), options, {
+      onSelect: loop => focusCell(activeRingPos, loop),
+      switchTip,
     });
   })();
 
@@ -463,7 +458,7 @@ function init() {
     helpMenu: controls.helpMenu,
     refocus,
     firstVisit: !hasSave(),
-    grid: document.getElementById('ring-container'),
+    grid: document.querySelector('.board-wrap'),
     lists: [document.getElementById('clue-list')],
     clueBar,
     fillList: {

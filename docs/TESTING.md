@@ -37,6 +37,7 @@ cheapest layer that can catch what you changed:
 | `shared/` or common engine code | `npm run test:e2e:quick` (all of Chromium) | the slowest local option |
 | Pointer, focus, soft keyboard, layout or CSS | `npm run test:e2e:tool -- <tool> --project=webkit`, then `--project=firefox` | a short wait each |
 | The phone layout (`shared/phone.css`, `shared/engine-phone.mjs`, a tool's phone wiring) | `npx playwright test --project=mobile-chromium`, then `--project=mobile-webkit` | a short wait each |
+| The studio only (`studio/`) | `npm run test:e2e:mac -- e2e/studio`, then `npm run test:e2e:linux -- e2e/studio --project=firefox` | a short wait, then a longer one |
 | Documentation only | `npm test` | seconds |
 | Before merging a change to page behavior, layout or `shared/` | `npm run test:e2e:mac`, then `npm run test:e2e:linux` | the slowest option |
 
@@ -59,12 +60,12 @@ For a focus or keyboard change, also run
 `npm run test:e2e:linux -- --project=webkit -g "<test name>"`.
 
 `npm run test:e2e:tool` runs the tool's own specs (`<tool>.spec.js` and
-`studio-<tool>.spec.js`) plus its share of the specs that run once per tool with the
-title prefixed `[<tool>]`: `e2e/shared.spec.js` (most of the desktop tests) and
-`e2e/studio.spec.js` (what every studio editor does). It passes other Playwright flags
-through. It runs desktop projects only: for a tool's phone tests, run `npx playwright
-test --project=mobile-chromium -g <tool>`, which selects them by name (see "Writing an
-e2e test" for the rule that keeps every title naming its tool).
+`studio-<tool>.spec.js`) plus its share of the specs that loop over the tools, selected
+by the `[<tool>]` their titles start with (`e2e/run-tool.js` names those specs). It
+passes other Playwright flags through. It runs desktop projects only: for a tool's
+phone tests, run `npx playwright test --project=mobile-chromium -g <tool>`, which
+selects them by name (see "Writing an e2e test" for the rule that keeps every title
+naming its tool).
 
 ## CI
 
@@ -113,10 +114,10 @@ Safari.
 
 - Stay off the network. A link a test follows goes to a stub (`stubExampleCom`), so the
   suite passes offline and never waits on someone else's server.
-- Don't wait out a timer to see whether something happens. The completion event fires
-  inside the action that solves the board, so after that action one read of
-  `recordCompletions` is final. A fixed wait is only for a time window the page defines
-  itself (a double-tap, the zoom's stray-click window).
+- Don't wait out a timer to see whether something happens: read once, right after the
+  action that would cause it ("Test binary behaviors symmetrically"; `recordCompletions`
+  for a completion). A fixed wait is only for a time window the page defines itself (a
+  double-tap, the zoom's stray-click window).
 - Take an answer, or a wrong letter for a cell, from the page's data (`answers`), not
   from what a fixture happens to hold.
 - Name the tool in every title in `e2e/shared.spec.js` and the phone specs, starting a
@@ -149,16 +150,13 @@ variants.
 
 ### Helpers
 
-Shared test helpers live in five files; use them instead of copying. `test/helpers.js`
-holds the CLI and build helpers (`runCli`, `tmpDir` with exit cleanup, `puzzleDataOf`,
-and `buildPuzzleFile`, which keeps a fixture's build warnings out of the output unless a
-test asks for them). `studio/test/helpers.js` holds the studio's model-test helpers and
-small fixtures. `e2e/helpers.js` holds the puzzle pages' Playwright helpers: `fillBoard`
-(any tool's board, with its answers or others), `answers`, `recordCompletions`,
-`readSave` and `clickHelpRow`, and `buildPuzzle`, `buildVariant` and `buildWithClues`
-for a constructed puzzle or a fixture edited and rebuilt. `e2e/mobile.js` holds the
-phone projects, their fixtures and the layout probes the phone specs share, and
-`e2e/studio-helpers.js` the studio's helpers, with the `test` its specs use.
+Shared test helpers live in these files; read a file's exports before writing a helper of
+your own. `test/helpers.js` holds the CLI and build helpers, `studio/test/helpers.js` the
+studio's model-test helpers and small fixtures, `e2e/helpers.js` the puzzle pages'
+Playwright helpers (driving a page, and building a constructed puzzle or a fixture edited
+and rebuilt), `e2e/mobile.js` the phone projects, their fixtures and the layout probes
+the phone specs share, and `e2e/studio-helpers.js` the studio's helpers, with the `test`
+its specs use.
 
 ## The studio's tests
 
@@ -167,22 +165,19 @@ Where a studio test goes depends on what it covers:
 - **The core or a model module** (`studio/src/core/`, `studio/src/model/<module>.js`,
   plain CommonJS so `node:test` covers them): `studio/test/core.test.js`, or
   `model-<module>.test.js` with the module's name in kebab case.
-- **The studio's own build** (`studio/build.js`): the file for its concern, `parity`
-  (the bundled build path against Node's), `bundle-guard`, `page` (the built page) or
-  `studio-css` (the stylesheet).
+- **The studio's own build** (`studio/build.js`): the test file named for the concern.
 - **What every kind module does the same way**, through arguments of its own (the
   contract at the top of `studio/src/model/kinds/spiral.js`):
-  `studio/test/model-kinds.test.js`, a table over the kinds, so a new kind adds a row.
-  What a kind does differently is in `model-<kind>.test.js`, and importing then
-  exporting every example and fixture in `model-roundtrip.test.js`.
-- **What every editor does**, in the page: `e2e/studio.spec.js`, as one test per kind
-  (titled `[<kind>]`) over its `EDITORS` table, with the chrome the editors share.
-  What only one editor does is in `e2e/studio-<kind>.spec.js`.
-- **The other screens**: `e2e/studio-drafts.spec.js` (the start screen and drafts),
-  `-export`, `-history` (the address) and `-yaml` (YAML mode and Test-solve).
+  `studio/test/model-kinds.test.js`. What a kind does differently is in
+  `model-<kind>.test.js`, and importing then exporting every example and fixture in
+  `model-roundtrip.test.js`.
+- **What every editor does**, in the page: `e2e/studio.spec.js`, as one test per kind,
+  titled `[<kind>]` so `npm run test:e2e:tool` selects it, and the chrome the editors
+  share. What only one editor does is in `e2e/studio-<kind>.spec.js`.
+- **The rest of the studio**: a spec per area, `e2e/studio-<area>.spec.js`, whose
+  opening comment says what it covers.
 
-Studio specs take `test` from `e2e/studio-helpers.js`, which serves one studio build
-per worker as the `baseURL`, so `page.goto('/')` opens the studio.
+Studio specs take `test` from `e2e/studio-helpers.js`, not from `@playwright/test`.
 
 ## Reproducing a CI failure on Linux
 

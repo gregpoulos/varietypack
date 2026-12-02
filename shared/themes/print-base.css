@@ -44,6 +44,7 @@
   .cell.active-entry,
   .cell.active-cell,
   .cell.secondary-entry { fill: #fff; stroke: #999; stroke-width: 1; stroke-dasharray: none; }
+  .cell-block { fill: #222; }
 
   /* Entered letters and their marks → blank: a printout is always the unsolved puzzle */
   .cell-letter,
@@ -52,9 +53,20 @@
   .list-cells { display: none; }
 
   /* Clue highlight / filled-dimming reset */
-  .clue-item.active-clue,
-  .clue-item.secondary-entry { background: transparent; }
-  .clue-item.filled .clue-text { opacity: 1; text-decoration: none; }
+  .clue-target.active-clue,
+  .clue-target.secondary-entry { background: transparent; }
+  .clue-target.filled .clue-text { opacity: 1; text-decoration: none; }
+
+  /* The flanked layout (base.css), portrait: the board across the top, the two clue lists
+     side by side below. */
+  .layout-flanked .puzzle-body {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    grid-template-areas:
+      "center center"
+      "left   right";
+  }
+  .layout-flanked .clue-section { break-inside: avoid; }
 
   /* Ink on paper: a dark theme's light text and dark page would otherwise print as
      near-white on white (backgrounds don't print by default) or, with them on, as a
@@ -75,4 +87,14 @@
      this layer and sets .puzzle-body. */
   html.phone .puzzle-main { padding: 0; }
   html.phone .puzzle-body { display: none; }
+}
+
+/* Landscape: the board between the lists again, as on screen. */
+@media print and (orientation: landscape) {
+  .layout-flanked .puzzle-body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) var(--board-col-print, var(--board-col)) minmax(0, 1fr);
+    grid-template-areas: "left center right";
+    gap: 0 16px;
+  }
 }
